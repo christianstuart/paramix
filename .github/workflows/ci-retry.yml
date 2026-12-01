@@ -1,0 +1,75 @@
+# Automatically retry CI runs whose only failures are runner-provisioning
+# losses.
+#
+# The macOS arm64 pool regularly hands out a machine that never starts the job:
+# the job is reported `cancelled` after exactly 15 minutes with zero steps
+# executed (five times on 2026-12-01, plus long queues). GitHub has no built-in
+# job retry, so every such loss leaves a required check red and blocks the pull
+# request even though nothing in the change is at fault.
+#
+# When a `CI` run completes with `failure`, this workflow inspects the failed
+# jobs. It re-runs them only if *every* failed job executed zero steps, i.e. the
+# runner never started work. It will retry at most twice per run (attempts 1 and
+# 2 may retry; attempt 3 is final). A failure that executed any step — a compile
+# error, a failing test, a broken configure — is never retried, so genuine
+# problems still surface.
+name: CI retry
+
+on:
+  workflow_run:
+    workflows: ["CI"]
+    types: [completed]
+
+permissions:
+  contents: read
+  actions: write
+
+jobs:
+  retry:
+    name: Retry runner provisioning failures
+    if: ${{ github.event.workflow_run.conclusion == 'failure' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Re-run failed jobs when no step ever executed
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          RUN_ID: ${{ github.event.workflow_run.id }}
+          ATTEMPT: ${{ github.event.workflow_run.run_attempt }}
+        run: |
+          set -euo pipefail
+          if [ "${ATTEMPT}" -ge 3 ]; then
+            echo "Attempt ${ATTEMPT} of run ${RUN_ID}: retry budget exhausted"
+            exit 0
+          fi
+
+          payload="$(gh api \
+            "repos/${REPO}/actions/runs/${RUN_ID}/jobs?filter=latest&per_page=100")"
+          failed="$(jq '[.jobs[]
+            | select(.conclusion == "failure" or .conclusion == "cancelled")]
+            | length' <<< "${payload}")"
+          executed="$(jq '[.jobs[]
+            | select(.conclusion == "failure" or .conclusion == "cancelled")
+            | select((.steps // []) | length > 0)] | length' <<< "${payload}")"
+
+          echo "failed jobs: ${failed}; of those, jobs that executed a step: ${executed}"
+          {
+            echo "### CI retry decision"
+            echo ""
+            echo "- run: ${RUN_ID} (attempt ${ATTEMPT})"
+            echo "- failed jobs: ${failed}"
+            echo "- failed jobs that executed a step: ${executed}"
+          } >> "${GITHUB_STEP_SUMMARY}"
+
+          if [ "${failed}" -eq 0 ]; then
+            echo "No failed jobs recorded; nothing to do"
+            exit 0
+          fi
+          if [ "${executed}" -ne 0 ]; then
+            echo "At least one failure executed steps; leaving it to a human"
+            exit 0
+          fi
+
+          echo "Every failure is a zero-step job cancellation; re-running failed jobs"
+          gh run rerun "${RUN_ID}" --repo "${REPO}" --failed
