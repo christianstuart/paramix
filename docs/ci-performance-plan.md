@@ -174,6 +174,18 @@ hour.
 The script also never installs `ninja-build`, which is why Linux falls back to
 Unix Makefiles (§3.6).
 
+Measured on run 46677959719: the step fetched **188.6 MB** from
+`us-east-1.ec2.archive.ubuntu.com`. A single 25.5 MB package (`libllvm15t64`,
+pulled in by `clazy`/`clang-tidy`) stalled for **276 s**, and the next 12.6 MB
+package took another 90 s. The mirror's throughput is the problem, not apt's
+logic. Two mitigations are implemented: `PARAMIX_CI_MINIMAL=1` drops the
+lint/packaging toolchain CI never runs (clazy, clang-tidy, lcov, debhelper,
+devscripts, docbook-to-man, dput-ng, markdown, python3-paramiko,
+libdistro-info-perl — the LLVM/clang stack is the largest part), and the
+downloaded `.deb` files are cached and restored from `main`, so a warm run only
+fetches the package indices. This is the cheap half of 3a; a prebuilt container
+remains the way to remove apt from the job entirely.
+
 ### 3.4 The Stems ONNX ccache is write-only in theory, never in practice
 
 `stems-onnx.yml:104-111` saves the cache only when

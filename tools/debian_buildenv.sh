@@ -100,80 +100,116 @@ case "$1" in
             fi
         fi
 
-        sudo apt-get install -y --no-install-recommends "${APT_OPTS[@]}" -- \
-            ccache \
-            cmake \
-            clazy \
-            clang-tidy \
-            debhelper \
-            devscripts \
-            docbook-to-man \
-            dput-ng \
-            fonts-open-sans \
-            g++ \
-            lcov \
-            libavformat-dev \
-            libbenchmark-dev \
-            libchromaprint-dev \
-            libdistro-info-perl \
-            libebur128-dev \
-            libfaad-dev \
-            libfftw3-dev \
-            libflac-dev \
-            libgmock-dev \
-            libgtest-dev \
-            libgl1-mesa-dev \
-            libhidapi-dev \
-            libid3tag0-dev \
-            liblilv-dev \
-            libmad0-dev \
-            libmodplug-dev \
-            libmp3lame-dev \
-            libmsgsl-dev \
-            libopus-dev \
-            libopusfile-dev \
-            libpipewire-0.3-dev \
-            libportmidi-dev \
-            libprotobuf-dev \
-            libqt6opengl6-dev \
-            libqt6sql6-sqlite \
-            libqt6svg6-dev \
-            librubberband-dev \
-            libshout-idjc-dev \
-            libsndfile1-dev \
-            libsoundtouch-dev \
-            libspa-0.2-dev \
-            libsqlite3-dev \
-            libssl-dev \
-            libtag1-dev \
-            libudev-dev \
-            libupower-glib-dev \
-            libusb-1.0-0-dev \
-            libwavpack-dev \
-            lv2-dev \
-            markdown \
-            ninja-build \
-            portaudio19-dev \
-            protobuf-compiler \
-            python3-paramiko \
-            qtkeychain-qt6-dev \
-            qt6-declarative-private-dev \
-            qt6-base-private-dev \
-            qt6-multimedia-dev \
-            qml6-module-qt5compat-graphicaleffects \
-            qml6-module-qtcore \
-            qml6-module-qtqml-workerscript \
-            qml6-module-qtquick-controls \
-            qml6-module-qtquick-dialogs \
-            qml6-module-qtquick-layouts \
-            qml6-module-qtquick-shapes \
-            qml6-module-qtquick-templates \
-            qml6-module-qtquick-window \
-            qml6-module-qt-labs-qmlmodels \
-            qml6-module-qtquick-dialogs \
-            qml6-module-qt-labs-folderlistmodel \
-            qml6-module-qtmultimedia \
+        PACKAGES=(
+            ccache
+            cmake
+            clazy
+            clang-tidy
+            debhelper
+            devscripts
+            docbook-to-man
+            dput-ng
+            fonts-open-sans
+            g++
+            lcov
+            libavformat-dev
+            libbenchmark-dev
+            libchromaprint-dev
+            libdistro-info-perl
+            libebur128-dev
+            libfaad-dev
+            libfftw3-dev
+            libflac-dev
+            libgmock-dev
+            libgtest-dev
+            libgl1-mesa-dev
+            libhidapi-dev
+            libid3tag0-dev
+            liblilv-dev
+            libmad0-dev
+            libmodplug-dev
+            libmp3lame-dev
+            libmsgsl-dev
+            libopus-dev
+            libopusfile-dev
+            libpipewire-0.3-dev
+            libportmidi-dev
+            libprotobuf-dev
+            libqt6opengl6-dev
+            libqt6sql6-sqlite
+            libqt6svg6-dev
+            librubberband-dev
+            libshout-idjc-dev
+            libsndfile1-dev
+            libsoundtouch-dev
+            libspa-0.2-dev
+            libsqlite3-dev
+            libssl-dev
+            libtag1-dev
+            libudev-dev
+            libupower-glib-dev
+            libusb-1.0-0-dev
+            libwavpack-dev
+            lv2-dev
+            markdown
+            ninja-build
+            portaudio19-dev
+            protobuf-compiler
+            python3-paramiko
+            qtkeychain-qt6-dev
+            qt6-declarative-private-dev
+            qt6-base-private-dev
+            qt6-multimedia-dev
+            qml6-module-qt5compat-graphicaleffects
+            qml6-module-qtcore
+            qml6-module-qtqml-workerscript
+            qml6-module-qtquick-controls
+            qml6-module-qtquick-dialogs
+            qml6-module-qtquick-layouts
+            qml6-module-qtquick-shapes
+            qml6-module-qtquick-templates
+            qml6-module-qtquick-window
+            qml6-module-qt-labs-qmlmodels
+            qml6-module-qtquick-dialogs
+            qml6-module-qt-labs-folderlistmodel
+            qml6-module-qtmultimedia
             "${PACKAGES_EXTRA[@]}"
+        )
+
+        # CI does not run the lint or packaging tooling. Dropping it avoids
+        # the ~50 MB LLVM/clang stack that is regularly the slowest transfer
+        # from GitHub's Ubuntu mirror (one 25 MB package stalled for 276 s in
+        # run 46677959719). Set PARAMIX_CI_MINIMAL=1 to enable this.
+        if [ "${PARAMIX_CI_MINIMAL:-0}" = "1" ]; then
+            CI_SKIP=(
+                clazy
+                clang-tidy
+                debhelper
+                devscripts
+                docbook-to-man
+                dput-ng
+                lcov
+                libdistro-info-perl
+                markdown
+                python3-paramiko
+            )
+            KEPT=()
+            for pkg in "${PACKAGES[@]}"; do
+                skip=0
+                for drop in "${CI_SKIP[@]}"; do
+                    if [ "$pkg" = "$drop" ]; then
+                        skip=1
+                        break
+                    fi
+                done
+                [ "$skip" -eq 1 ] || KEPT+=("$pkg")
+            done
+            PACKAGES=("${KEPT[@]}")
+            echo "PARAMIX_CI_MINIMAL=1: skipping ${#CI_SKIP[@]} lint/packaging packages"
+        fi
+
+        sudo apt-get install -y --no-install-recommends "${APT_OPTS[@]}" -- \
+            "${PACKAGES[@]}"
         ;;
     *)
         echo "Usage: $0 [options]"
