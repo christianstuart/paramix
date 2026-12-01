@@ -20,6 +20,12 @@ on:
 
 permissions:
   contents: read
+  # The called workflow's prune-caches job needs actions: write to delete
+  # superseded ccache generations. A reusable workflow can only use
+  # permissions the caller grants; without this the nightly fails at startup
+  # with "The nested job 'prune-caches' is requesting 'actions: write', but is
+  # only allowed 'actions: none'".
+  actions: write
 
 jobs:
   ci:
