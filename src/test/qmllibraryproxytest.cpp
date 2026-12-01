@@ -28,18 +28,18 @@
 #include "library/proxytrackmodel.h"
 #include "library/recording/recordingfeature.h"
 #include "library/sidebarmodel.h"
-#include "library/trackcollection.h"
-#include "library/trackcollectionmanager.h"
-#include "library/trackmodel.h"
 #include "library/smartplaylist/smartplaylistrule.h"
 #include "library/smartplaylist/smartplaylistservice.h"
 #include "library/taglistfeature.h"
-#include "qml/qmlmytagproxy.h"
+#include "library/trackcollection.h"
+#include "library/trackcollectionmanager.h"
+#include "library/trackmodel.h"
 #include "library/trackset/crate/crate.h"
 #include "library/trackset/crate/cratefeature.h"
 #include "library/trackset/playlistfeature.h"
 #include "library/trackset/setlogfeature.h"
 #include "qml/qmllibraryproxy.h"
+#include "qml/qmlmytagproxy.h"
 #include "qml/qmlsidebarmodelproxy.h"
 #include "qml/qmltrackmenuproxy.h"
 #include "qml/qmltrackproxy.h"
@@ -940,7 +940,7 @@ TEST_F(QmlLibraryProxyTest, TrackFilterNarrowsPlaylistsByColumnsAndTags) {
     const auto setField = [&db](const TrackId& id, const QString& field, const QVariant& value) {
         QSqlQuery query(db);
         query.prepare(QStringLiteral("UPDATE library SET %1 = :value WHERE id = :id")
-                              .arg(field));
+                        .arg(field));
         query.bindValue(QStringLiteral(":value"), value);
         query.bindValue(QStringLiteral(":id"), id.toVariant());
         ASSERT_TRUE(query.exec());
@@ -992,8 +992,7 @@ TEST_F(QmlLibraryProxyTest, TrackFilterNarrowsPlaylistsByColumnsAndTags) {
     ASSERT_GE(tagId, 0);
     const QList<TrackId> tagged{trackIds.at(2)};
     ASSERT_TRUE(tags.setTagOnTracks(tagged, tagId, true));
-    pTrackList->applyTrackFilter(0, 0, QString(), 0, -1,
-            QVariantList{tagId});
+    pTrackList->applyTrackFilter(0, 0, QString(), 0, -1, QVariantList{tagId});
     EXPECT_EQ(1, pTrackList->rowCount());
     pTrackList->clearTrackFilter();
     EXPECT_EQ(3, pTrackList->rowCount());
@@ -1005,9 +1004,9 @@ TEST_F(QmlLibraryProxyTest, DuplicateFinderGroupsAndRemovesCopies) {
     ASSERT_EQ(2, trackIds.size());
 
     QSqlQuery query(mixxx::qml::QmlLibraryProxy::get()
-                            ->trackCollectionManager()
-                            ->internalCollection()
-                            ->database());
+                    ->trackCollectionManager()
+                    ->internalCollection()
+                    ->database());
     query.prepare(QStringLiteral(
             "UPDATE library SET title = 'Same', artist = 'Same' WHERE id IN (?, ?)"));
     query.addBindValue(trackIds.at(0).toVariant());
@@ -1016,13 +1015,10 @@ TEST_F(QmlLibraryProxyTest, DuplicateFinderGroupsAndRemovesCopies) {
 
     const QVariantList groups = libraryProxy.findDuplicates();
     ASSERT_EQ(1, groups.size());
-    const QVariantList copies = groups.first().toMap()
-                                        .value(QStringLiteral("tracks"))
-                                        .toList();
+    const QVariantList copies = groups.first().toMap().value(QStringLiteral("tracks")).toList();
     ASSERT_EQ(2, copies.size());
 
-    ASSERT_EQ(1, libraryProxy.removeTracksFromCollection(
-                         {trackIds.at(1).toString()}));
+    ASSERT_EQ(1, libraryProxy.removeTracksFromCollection({trackIds.at(1).toString()}));
     EXPECT_TRUE(libraryProxy.findDuplicates().isEmpty());
 }
 
@@ -1033,9 +1029,9 @@ TEST_F(QmlLibraryProxyTest, MissingFilesProxyListsAndRelocates) {
     const QString trackId = trackIds.first().toString();
 
     QSqlQuery query(mixxx::qml::QmlLibraryProxy::get()
-                            ->trackCollectionManager()
-                            ->internalCollection()
-                            ->database());
+                    ->trackCollectionManager()
+                    ->internalCollection()
+                    ->database());
     query.prepare(QStringLiteral(
             "UPDATE track_locations SET fs_deleted = 1 "
             "WHERE id = (SELECT location FROM library WHERE id = :id)"));
@@ -1107,8 +1103,7 @@ TEST_F(QmlLibraryProxyTest, SmartPlaylistEditorCreatesAndEditsThroughTheSidebar)
     condition.insert(QStringLiteral("left"), QStringLiteral("Artist"));
     conditions[0] = condition;
 
-    ASSERT_TRUE(sidebar.saveSmartPlaylist(playlistsRoot, true,
-            QStringLiteral("Editor Smart"), QStringLiteral("all"), conditions));
+    ASSERT_TRUE(sidebar.saveSmartPlaylist(playlistsRoot, true, QStringLiteral("Editor Smart"), QStringLiteral("all"), conditions));
 
     PlaylistDAO& playlistDao = mixxx::qml::QmlLibraryProxy::get()
                                        ->trackCollectionManager()
@@ -1134,8 +1129,7 @@ TEST_F(QmlLibraryProxyTest, SmartPlaylistEditorCreatesAndEditsThroughTheSidebar)
     narrowedCondition.insert(QStringLiteral("property"), QStringLiteral("name"));
     narrowedCondition.insert(QStringLiteral("left"), QStringLiteral("A"));
     narrowed[0] = narrowedCondition;
-    ASSERT_TRUE(sidebar.saveSmartPlaylist(smartIndex, false,
-            QStringLiteral("Editor Smart"), QStringLiteral("all"), narrowed));
+    ASSERT_TRUE(sidebar.saveSmartPlaylist(smartIndex, false, QStringLiteral("Editor Smart"), QStringLiteral("all"), narrowed));
     EXPECT_EQ(1, playlistDao.getTrackIdsInPlaylistOrder(playlistId).size());
 }
 

@@ -27,8 +27,7 @@ TEST(SmartPlaylistRuleTest, WritesRekordboxCompatibleXml) {
     rule.conditions.append(condition(
             QStringLiteral("genre"), QStringLiteral("8"), QStringLiteral("House")));
     rule.conditions.append(condition(
-            QStringLiteral("bpm"), QStringLiteral("5"), QStringLiteral("12000"),
-            QStringLiteral("12650")));
+            QStringLiteral("bpm"), QStringLiteral("5"), QStringLiteral("12000"), QStringLiteral("12650")));
 
     EXPECT_EQ(
             QStringLiteral("<NODE Id=\"42\" LogicalOperator=\"2\" "
@@ -70,8 +69,7 @@ TEST(SmartPlaylistServiceTest, BuildsTextNumericAndDatePredicates) {
     rule.conditions.append(condition(
             QStringLiteral("artist"), QStringLiteral("8"), QStringLiteral("House")));
     rule.conditions.append(condition(
-            QStringLiteral("bpm"), QStringLiteral("5"), QStringLiteral("12000"),
-            QStringLiteral("12650")));
+            QStringLiteral("bpm"), QStringLiteral("5"), QStringLiteral("12000"), QStringLiteral("12650")));
     rule.conditions.append(condition(
             QStringLiteral("stockDate"), QStringLiteral("6"), QStringLiteral("30")));
     rule.conditions[2].unit = QStringLiteral("day");

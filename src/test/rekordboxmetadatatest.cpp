@@ -4,8 +4,8 @@
 #include <QDateTime>
 #include <QTime>
 
-#include "library/trackcollectionmanager.h"
 #include "library/dao/trackdao.h"
+#include "library/trackcollectionmanager.h"
 #include "test/librarytest.h"
 #include "track/track.h"
 

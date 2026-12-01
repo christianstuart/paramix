@@ -293,7 +293,7 @@ void PlaylistTableModel::moveTrack(const QModelIndex& sourceIndex,
         --newPosition;
     }
 
-    //qDebug() << "old pos" << oldPosition << "new pos" << newPosition;
+    // qDebug() << "old pos" << oldPosition << "new pos" << newPosition;
     if (newPosition < 0 || newPosition == oldPosition) {
         // Invalid for the position to be 0 or less.
         // or no move at all

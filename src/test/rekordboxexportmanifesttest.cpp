@@ -90,7 +90,7 @@ TEST(RekordboxDeviceEjectorTest, RefusesPathsThatAreNotMountedDirectories) {
 
     error.clear();
     EXPECT_FALSE(RekordboxDeviceEjector::eject(
-                         QStringLiteral("/definitely/not/a/mounted/device"), &error));
+            QStringLiteral("/definitely/not/a/mounted/device"), &error));
     EXPECT_FALSE(error.isEmpty());
 }
 

@@ -68,7 +68,6 @@ class TreeItem final {
 
     ~TreeItem();
 
-
     /////////////////////////////////////////////////////////////////////////
     // Feature
     /////////////////////////////////////////////////////////////////////////
@@ -79,7 +78,6 @@ class TreeItem final {
                 m_pParent->m_pFeature == m_pFeature);
         return m_pFeature;
     }
-
 
     /////////////////////////////////////////////////////////////////////////
     // Parent
@@ -97,7 +95,6 @@ class TreeItem final {
     // Returns the position of this object within its parent
     // or kInvalidRow if this is a root item without a parent.
     int parentRow() const;
-
 
     /////////////////////////////////////////////////////////////////////////
     // Children

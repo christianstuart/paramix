@@ -554,11 +554,11 @@ void QmlLibraryTrackListModel::applyTrackFilter(double bpmMin,
     QStringList clauses;
     if (bpmMin > 0.0) {
         clauses.append(QStringLiteral("bpm >= %1")
-                               .arg(QString::number(bpmMin, 'f', 3)));
+                        .arg(QString::number(bpmMin, 'f', 3)));
     }
     if (bpmMax > 0.0) {
         clauses.append(QStringLiteral("bpm <= %1")
-                               .arg(QString::number(bpmMax, 'f', 3)));
+                        .arg(QString::number(bpmMax, 'f', 3)));
     }
     if (!key.trimmed().isEmpty()) {
         QString escaped = key.trimmed();
@@ -570,7 +570,7 @@ void QmlLibraryTrackListModel::applyTrackFilter(double bpmMin,
     }
     if (colorId >= 0) {
         clauses.append(QStringLiteral("COALESCE(color, 0) = %1")
-                               .arg(colorId));
+                        .arg(colorId));
     }
     QStringList tagIdStrings;
     for (const QVariant& tagId : tagIds) {
@@ -585,7 +585,7 @@ void QmlLibraryTrackListModel::applyTrackFilter(double bpmMin,
                 "EXISTS (SELECT 1 FROM TrackMyTag "
                 "WHERE TrackMyTag.track_id = id "
                 "AND TrackMyTag.tag_id IN (%1))")
-                               .arg(tagIdStrings.join(QLatin1Char(','))));
+                        .arg(tagIdStrings.join(QLatin1Char(','))));
     }
     pModel->setExtraFilter(clauses.join(QStringLiteral(" AND ")));
     pModel->select();

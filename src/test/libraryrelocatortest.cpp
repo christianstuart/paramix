@@ -114,10 +114,7 @@ TEST_F(LibraryRelocatorTest, RelocateByLocationAppliesThePrefix) {
 
     LibraryRelocator relocator(internalCollection());
     QString error;
-    EXPECT_EQ(1, relocator.relocateByLocation({pTrack->getId()},
-                          dir.filePath(QStringLiteral("old/")),
-                          dir.filePath(QStringLiteral("new/")),
-                          &error))
+    EXPECT_EQ(1, relocator.relocateByLocation({pTrack->getId()}, dir.filePath(QStringLiteral("old/")), dir.filePath(QStringLiteral("new/")), &error))
             << error.toStdString();
     EXPECT_EQ(newPath, relocator.trackLocation(pTrack->getId()));
 }

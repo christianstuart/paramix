@@ -52,7 +52,7 @@ bool RekordboxDeviceEjector::eject(const QString& mountPath, QString* pError) {
     process.start();
     if (!process.waitForStarted(10000)) {
         return setError(QStringLiteral("Could not start %1: %2")
-                                .arg(program, process.errorString()));
+                        .arg(program, process.errorString()));
     }
     if (!process.waitForFinished(60000)) {
         process.kill();

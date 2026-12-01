@@ -37,8 +37,7 @@ TEST_F(PlaylistFolderTest, NestedFoldersAndPlaylistsKeepTheirParent) {
             QList<int>{rootPlaylist});
     EXPECT_EQ(playlists.getPlaylistIdsInFolder(childFolder),
             QList<int>{childPlaylist});
-    EXPECT_TRUE(playlists.getPlaylistIdsInFolder(kInvalidPlaylistId).contains(
-            loosePlaylist));
+    EXPECT_TRUE(playlists.getPlaylistIdsInFolder(kInvalidPlaylistId).contains(loosePlaylist));
 
     EXPECT_EQ(folders.folderParentId(childFolder), rootFolder);
     EXPECT_TRUE(folders.isDescendant(childFolder, rootFolder));

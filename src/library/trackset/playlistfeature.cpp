@@ -14,10 +14,10 @@
 
 #include "library/dao/playlistfolderdao.h"
 #include "library/library.h"
-#include "library/smartplaylist/smartplaylistservice.h"
 #include "library/parser.h"
 #include "library/playlisttablemodel.h"
 #include "library/queryutil.h"
+#include "library/smartplaylist/smartplaylistservice.h"
 #include "library/trackcollection.h"
 #include "library/trackcollectionmanager.h"
 #include "library/treeitem.h"
@@ -110,7 +110,7 @@ void PlaylistFeature::onRightClick(const QPoint& globalPos) {
 
 void PlaylistFeature::onRightClickChild(
         const QPoint& globalPos, const QModelIndex& index) {
-    //Save the model index so we can get it in the action slots...
+    // Save the model index so we can get it in the action slots...
     m_lastRightClickedIndex = index;
     int playlistId = playlistIdFromIndex(index);
 
@@ -396,8 +396,7 @@ void PlaylistFeature::slotDeleteAllUnlockedPlaylists() {
 /// @param selectedId entry which should be selected
 QModelIndex PlaylistFeature::constructChildModel(int selectedId) {
     PlaylistFolderDao& folderDao =
-            m_pLibrary->trackCollectionManager()->internalCollection()->
-                    getPlaylistFolderDAO();
+            m_pLibrary->trackCollectionManager()->internalCollection()->getPlaylistFolderDAO();
 
     const QList<PlaylistFolder> folders = folderDao.allFolders();
     const QList<IdAndLabel> playlists = createPlaylistLabels();
@@ -614,8 +613,7 @@ bool PlaylistFeature::validateSiblingName(const QString& name,
     }
     // A playlist and a folder may not share a name among siblings either.
     PlaylistFolderDao& folderDao =
-            m_pLibrary->trackCollectionManager()->internalCollection()->
-                    getPlaylistFolderDAO();
+            m_pLibrary->trackCollectionManager()->internalCollection()->getPlaylistFolderDAO();
     for (const PlaylistFolder& folder : folderDao.foldersInParent(folderId)) {
         if (QString::compare(folder.name, name, Qt::CaseInsensitive) == 0) {
             return false;
@@ -631,8 +629,7 @@ bool PlaylistFeature::validateSiblingFolderName(const QString& name,
         return false;
     }
     PlaylistFolderDao& folderDao =
-            m_pLibrary->trackCollectionManager()->internalCollection()->
-                    getPlaylistFolderDAO();
+            m_pLibrary->trackCollectionManager()->internalCollection()->getPlaylistFolderDAO();
     for (const PlaylistFolder& folder : folderDao.foldersInParent(parentId)) {
         if (folder.id != exceptFolderId &&
                 QString::compare(folder.name, name, Qt::CaseInsensitive) == 0) {
@@ -681,8 +678,7 @@ void PlaylistFeature::rebuildTree() {
 
 void PlaylistFeature::createFolder(const QModelIndex& parentIndex) {
     PlaylistFolderDao& folderDao =
-            m_pLibrary->trackCollectionManager()->internalCollection()->
-                    getPlaylistFolderDAO();
+            m_pLibrary->trackCollectionManager()->internalCollection()->getPlaylistFolderDAO();
     const int parentId = parentFolderForIndex(parentIndex);
 
     bool ok = false;
@@ -751,8 +747,7 @@ void PlaylistFeature::createPlaylist(const QModelIndex& parentIndex) {
 
 void PlaylistFeature::renameFolder(const QModelIndex& index) {
     PlaylistFolderDao& folderDao =
-            m_pLibrary->trackCollectionManager()->internalCollection()->
-                    getPlaylistFolderDAO();
+            m_pLibrary->trackCollectionManager()->internalCollection()->getPlaylistFolderDAO();
     const int folderId = folderIdFromIndex(index);
     if (folderId == kInvalidPlaylistId || folderDao.isFolderLocked(folderId)) {
         return;
@@ -783,8 +778,7 @@ void PlaylistFeature::renameFolder(const QModelIndex& index) {
 
 void PlaylistFeature::deleteFolder(const QModelIndex& index) {
     PlaylistFolderDao& folderDao =
-            m_pLibrary->trackCollectionManager()->internalCollection()->
-                    getPlaylistFolderDAO();
+            m_pLibrary->trackCollectionManager()->internalCollection()->getPlaylistFolderDAO();
     const int folderId = folderIdFromIndex(index);
     if (folderId == kInvalidPlaylistId) {
         return;
@@ -851,8 +845,7 @@ void PlaylistFeature::deleteFolder(const QModelIndex& index) {
 
 void PlaylistFeature::sortFolder(const QModelIndex& index) {
     PlaylistFolderDao& folderDao =
-            m_pLibrary->trackCollectionManager()->internalCollection()->
-                    getPlaylistFolderDAO();
+            m_pLibrary->trackCollectionManager()->internalCollection()->getPlaylistFolderDAO();
     const bool root = !index.isValid() || index.internalPointer() == this;
     const int folderId = root ? kInvalidPlaylistId : folderIdFromIndex(index);
     if (!root && folderId == kInvalidPlaylistId) {
@@ -1031,8 +1024,7 @@ bool PlaylistFeature::moveNode(const QString& payload,
         const QModelIndex& target,
         const QString& edge) {
     PlaylistFolderDao& folderDao =
-            m_pLibrary->trackCollectionManager()->internalCollection()->
-                    getPlaylistFolderDAO();
+            m_pLibrary->trackCollectionManager()->internalCollection()->getPlaylistFolderDAO();
 
     const QStringList sourceParts = payload.split(QLatin1Char(':'));
     if (sourceParts.size() != 2) {
@@ -1322,6 +1314,6 @@ QString PlaylistFeature::getRootViewHtml() const {
     html.append(QStringLiteral("<p>%1</p>").arg(playlistsSummary2));
     html.append(QStringLiteral("<p>%1<br>%2</p>").arg(playlistsSummary3, playlistsSummary4));
     html.append(QStringLiteral("<a style=\"color:#0496FF;\" href=\"create\">%1</a>")
-                        .arg(createPlaylistLink));
+                    .arg(createPlaylistLink));
     return html;
 }

@@ -314,7 +314,7 @@ TEST_F(RekordboxExportJobIntegrationTest, ReplacingAnExportSwapsTheTree) {
     // The staged swap must not leave its old-tree backups behind.
     const QStringList leftovers = QDir(m_deviceDir.path())
                                           .entryList(QDir::Dirs | QDir::Hidden |
-                                                          QDir::NoDotAndDotDot);
+                                                  QDir::NoDotAndDotDot);
     for (const QString& name : leftovers) {
         EXPECT_FALSE(name.startsWith(QStringLiteral(".paramix-old-")));
     }

@@ -281,7 +281,7 @@ QSet<int> MyTagDao::commonTagIds(const QList<TrackId>& trackIds) const {
     query.prepare(QStringLiteral(
             "SELECT tag_id FROM TrackMyTag WHERE track_id IN (%1) "
             "GROUP BY tag_id HAVING COUNT(DISTINCT track_id) = ?")
-                          .arg(placeholders.join(QLatin1Char(','))));
+                    .arg(placeholders.join(QLatin1Char(','))));
     for (const TrackId& trackId : trackIds) {
         query.addBindValue(trackId.toVariant());
     }

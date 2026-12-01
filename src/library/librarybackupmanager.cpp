@@ -5,8 +5,8 @@
 #include <QFile>
 #include <QFileInfo>
 #include <QSqlDatabase>
-#include <QSqlQuery>
 #include <QSqlError>
+#include <QSqlQuery>
 #include <QtDebug>
 #include <utility>
 
@@ -101,9 +101,8 @@ QString LibraryBackupManager::createBackup(QString* pError) {
     const QString databasePath = backup.filePath(QStringLiteral("mixxxdb.sqlite"));
     QSqlQuery query(m_pTrackCollection->database());
     if (!query.exec(QStringLiteral("VACUUM INTO '%1'")
-                            .arg(escapedSqlString(databasePath)))) {
-        setError(pError, QStringLiteral("Could not copy the library database: %1")
-                                 .arg(query.lastError().text()));
+                        .arg(escapedSqlString(databasePath)))) {
+        setError(pError, QStringLiteral("Could not copy the library database: %1").arg(query.lastError().text()));
         QDir(backup.absolutePath()).removeRecursively();
         return QString();
     }
@@ -131,8 +130,7 @@ QList<LibraryBackup> LibraryBackupManager::listBackups() const {
             QDir::Time);
     for (const QFileInfo& entry : entries) {
         if (!QFileInfo::exists(
-                    QDir(entry.absoluteFilePath()).filePath(
-                            QStringLiteral("mixxxdb.sqlite")))) {
+                    QDir(entry.absoluteFilePath()).filePath(QStringLiteral("mixxxdb.sqlite")))) {
             continue;
         }
         LibraryBackup backup;

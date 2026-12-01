@@ -500,8 +500,7 @@ void RekordboxExportJob::loadIds(
     QHash<int, quint32> folderPdbIds;
     quint32 nextPdbId = 1;
     QList<PlaylistFolder> folders = folderDao.allFolders();
-    std::sort(folders.begin(), folders.end(), [](const PlaylistFolder& a,
-                                                      const PlaylistFolder& b) {
+    std::sort(folders.begin(), folders.end(), [](const PlaylistFolder& a, const PlaylistFolder& b) {
         if (a.parentId != b.parentId) {
             return a.parentId < b.parentId;
         }
@@ -519,8 +518,7 @@ void RekordboxExportJob::loadIds(
     QHash<int, quint32> playlistPdbIds;
     QList<QPair<int, QString>> allPlaylists =
             playlistDao.getPlaylists(PlaylistDAO::PLHT_NOT_HIDDEN);
-    std::sort(allPlaylists.begin(), allPlaylists.end(), [](const auto& a,
-                                                               const auto& b) {
+    std::sort(allPlaylists.begin(), allPlaylists.end(), [](const auto& a, const auto& b) {
         return a.first < b.first;
     });
     for (const auto& idAndName : std::as_const(allPlaylists)) {

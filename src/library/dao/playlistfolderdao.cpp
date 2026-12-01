@@ -186,7 +186,7 @@ QList<PlaylistFolder> PlaylistFolderDao::foldersInParent(int parentId) const {
             "SELECT id, name, parent_id, position, locked "
             "FROM PlaylistFolders WHERE %1 "
             "ORDER BY position, id")
-                          .arg(parentClause(QStringLiteral("parent_id"), parentId)));
+                    .arg(parentClause(QStringLiteral("parent_id"), parentId)));
     if (!query.exec()) {
         LOG_FAILED_QUERY(query);
         return folders;
@@ -249,7 +249,7 @@ int PlaylistFolderDao::nextPosition(int parentId) const {
     QSqlQuery query(m_database);
     query.prepare(QStringLiteral(
             "SELECT MAX(position) FROM PlaylistFolders WHERE %1")
-                          .arg(parentClause(QStringLiteral("parent_id"), parentId)));
+                    .arg(parentClause(QStringLiteral("parent_id"), parentId)));
     if (query.exec() && query.next() && !query.value(0).isNull()) {
         position = qMax(position, query.value(0).toInt() + 1);
     } else if (query.lastError().isValid()) {
@@ -258,7 +258,7 @@ int PlaylistFolderDao::nextPosition(int parentId) const {
 
     query.prepare(QStringLiteral(
             "SELECT MAX(position) FROM Playlists WHERE %1")
-                          .arg(parentClause(QStringLiteral("folder_id"), parentId)));
+                    .arg(parentClause(QStringLiteral("folder_id"), parentId)));
     if (query.exec() && query.next() && !query.value(0).isNull()) {
         position = qMax(position, query.value(0).toInt() + 1);
     } else if (query.lastError().isValid()) {

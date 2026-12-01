@@ -258,10 +258,7 @@ TEST_F(RekordboxXmlImporterTest, DoesNotAddTracksWhenDisabled) {
     ASSERT_TRUE(result.success) << result.error.toStdString();
     EXPECT_EQ(0, result.tracksAdded);
     EXPECT_EQ(1, result.tracksSkipped);
-    EXPECT_EQ(0, trackCollectionManager()->internalCollection()
-                         ->getTrackDAO()
-                         .getAllTrackLocations()
-                         .size());
+    EXPECT_EQ(0, trackCollectionManager()->internalCollection()->getTrackDAO().getAllTrackLocations().size());
 }
 
 TEST_F(RekordboxXmlImporterTest, RejectsDocumentsThatAreNotRekordbox) {

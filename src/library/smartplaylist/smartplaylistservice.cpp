@@ -154,8 +154,7 @@ QString SmartPlaylistService::whereClause(const SmartPlaylistRule& rule,
         if (condition.property == QLatin1String("myTag")) {
             bool tagOk = false;
             const int tagId = condition.left.toInt(&tagOk);
-            if (!tagOk || (condition.op != QLatin1String("8") &&
-                                  condition.op != QLatin1String("9"))) {
+            if (!tagOk || (condition.op != QLatin1String("8") && condition.op != QLatin1String("9"))) {
                 parts.append(QStringLiteral("1=0"));
                 continue;
             }
@@ -193,20 +192,22 @@ QString SmartPlaylistService::whereClause(const SmartPlaylistRule& rule,
                 const QString modifier = QStringLiteral("-%1 %2")
                                                  .arg(QString::number(count), unit);
                 parts.append(QStringLiteral("%1 %2 DATE('now', %3)")
-                                     .arg(dateColumn,
-                                             condition.op == QLatin1String("6")
-                                                     ? QStringLiteral(">=")
-                                                     : QStringLiteral("<"),
-                                             bind(modifier)));
+                                .arg(dateColumn,
+                                        condition.op == QLatin1String("6")
+                                                ? QStringLiteral(">=")
+                                                : QStringLiteral("<"),
+                                        bind(modifier)));
                 continue;
             }
             if (condition.op == QLatin1String("5")) {
+                const QString leftPlaceholder = bind(condition.left);
+                const QString rightPlaceholder = bind(condition.right);
                 parts.append(QStringLiteral(
                         "(%1 >= DATE(%2) AND %3 <= DATE(%4))")
-                                     .arg(dateColumn,
-                                             bind(condition.left),
-                                             dateColumn,
-                                             bind(condition.right)));
+                                .arg(dateColumn,
+                                        leftPlaceholder,
+                                        dateColumn,
+                                        rightPlaceholder));
                 continue;
             }
             QString comparator;
@@ -223,8 +224,7 @@ QString SmartPlaylistService::whereClause(const SmartPlaylistRule& rule,
                 parts.append(QStringLiteral("1=0"));
             } else {
                 parts.append(QStringLiteral("%1 %2 DATE(%3)")
-                                     .arg(dateColumn, comparator,
-                                             bind(condition.left)));
+                                .arg(dateColumn, comparator, bind(condition.left)));
             }
             continue;
         }
@@ -253,22 +253,24 @@ QString SmartPlaylistService::whereClause(const SmartPlaylistRule& rule,
                     : column;
             if (condition.op == QLatin1String("1")) {
                 parts.append(QStringLiteral("%1 = %2")
-                                     .arg(expression, bind(left)));
+                                .arg(expression, bind(left)));
             } else if (condition.op == QLatin1String("2")) {
                 parts.append(QStringLiteral("COALESCE(%1, 0) <> %2")
-                                     .arg(expression, bind(left)));
+                                .arg(expression, bind(left)));
             } else if (condition.op == QLatin1String("3")) {
                 parts.append(QStringLiteral("%1 > %2")
-                                     .arg(expression, bind(left)));
+                                .arg(expression, bind(left)));
             } else if (condition.op == QLatin1String("4")) {
                 parts.append(QStringLiteral("%1 < %2")
-                                     .arg(expression, bind(left)));
+                                .arg(expression, bind(left)));
             } else if (condition.op == QLatin1String("5") && rightOk) {
+                const QString leftPlaceholder = bind(left);
+                const QString rightPlaceholder = bind(right);
                 parts.append(QStringLiteral("(%1 >= %2 AND %3 <= %4)")
-                                     .arg(expression,
-                                             bind(left),
-                                             expression,
-                                             bind(right)));
+                                .arg(expression,
+                                        leftPlaceholder,
+                                        expression,
+                                        rightPlaceholder));
             } else {
                 parts.append(QStringLiteral("1=0"));
             }
@@ -279,31 +281,33 @@ QString SmartPlaylistService::whereClause(const SmartPlaylistRule& rule,
                 QStringLiteral("LOWER(COALESCE(%1, ''))").arg(column);
         if (condition.op == QLatin1String("1")) {
             parts.append(QStringLiteral("%1 = LOWER(%2)")
-                                 .arg(expression, bind(condition.left)));
+                            .arg(expression, bind(condition.left)));
         } else if (condition.op == QLatin1String("2")) {
             parts.append(QStringLiteral("%1 <> LOWER(%2)")
-                                 .arg(expression, bind(condition.left)));
+                            .arg(expression, bind(condition.left)));
         } else if (condition.op == QLatin1String("8")) {
             parts.append(QStringLiteral("INSTR(%1, LOWER(%2)) > 0")
-                                 .arg(expression, bind(condition.left)));
+                            .arg(expression, bind(condition.left)));
         } else if (condition.op == QLatin1String("9")) {
             parts.append(QStringLiteral("INSTR(%1, LOWER(%2)) = 0")
-                                 .arg(expression, bind(condition.left)));
+                            .arg(expression, bind(condition.left)));
         } else if (condition.op == QLatin1String("10")) {
+            const QString placeholder = bind(condition.left);
             parts.append(QStringLiteral(
                     "SUBSTR(%1, 1, LENGTH(%2)) = LOWER(%3)")
-                                 .arg(expression,
-                                         bind(condition.left),
-                                         bind(condition.left)));
+                            .arg(expression,
+                                    placeholder,
+                                    placeholder));
         } else if (condition.op == QLatin1String("11")) {
             if (condition.left.isEmpty()) {
                 parts.append(QStringLiteral("%1 = ''").arg(expression));
             } else {
+                const QString placeholder = bind(condition.left);
                 parts.append(QStringLiteral(
                         "SUBSTR(%1, -LENGTH(%2)) = LOWER(%3)")
-                                     .arg(expression,
-                                             bind(condition.left),
-                                             bind(condition.left)));
+                                .arg(expression,
+                                        placeholder,
+                                        placeholder));
             }
         } else {
             parts.append(QStringLiteral("1=0"));
@@ -356,7 +360,7 @@ bool SmartPlaylistService::refresh(int playlistId) const {
             "ORDER BY library.artist COLLATE NOCASE, "
             "library.album COLLATE NOCASE, library.tracknumber, "
             "library.title COLLATE NOCASE")
-                           .arg(where));
+                    .arg(where));
     for (const QVariant& value : std::as_const(values)) {
         select.addBindValue(value);
     }
@@ -412,7 +416,7 @@ int SmartPlaylistService::refreshAll() const {
     }
     int refreshed = 0;
     for (const int playlistId : m_pTrackCollection->getPlaylistDAO()
-                                        .getSmartPlaylistIds()) {
+                    .getSmartPlaylistIds()) {
         if (refresh(playlistId)) {
             ++refreshed;
         }

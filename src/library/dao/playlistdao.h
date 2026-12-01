@@ -149,9 +149,10 @@ class PlaylistDAO : public QObject, public virtual DAO {
     void orderTracksByCurrPos(const int playlistId, QList<std::pair<TrackId, int>>& newOrder);
     // moved Track to a new position
     void moveTrack(const int playlistId,
-            const int oldPosition, const int newPosition);
+            const int oldPosition,
+            const int newPosition);
     // shuffles all tracks in the position List
-    void shuffleTracks(const int playlistId, const QList<int>& positions, const QHash<int,TrackId>& allIds);
+    void shuffleTracks(const int playlistId, const QList<int>& positions, const QHash<int, TrackId>& allIds);
     bool isTrackInPlaylist(TrackId trackId, const int playlistId) const;
 
     void getPlaylistsTrackIsIn(TrackId trackId, QSet<int>* playlistSet) const;
@@ -182,12 +183,12 @@ class PlaylistDAO : public QObject, public virtual DAO {
     void removeTracksFromPlaylistInner(int playlistId, int position);
     void removeTracksFromPlaylistByIdInner(int playlistId, TrackId trackId);
     void searchForDuplicateTrack(const int fromPosition,
-                                 const int toPosition,
-                                 TrackId trackID,
-                                 const int excludePosition,
-                                 const int otherTrackPosition,
-                                 const QHash<int,TrackId>* pTrackPositionIds,
-                                 int* pTrackDistance);
+            const int toPosition,
+            TrackId trackID,
+            const int excludePosition,
+            const int otherTrackPosition,
+            const QHash<int, TrackId>* pTrackPositionIds,
+            int* pTrackDistance);
     void populatePlaylistMembershipCache();
 
     QMultiHash<TrackId, int> m_playlistsTrackIsIn;

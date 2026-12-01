@@ -3,8 +3,8 @@
 #include <QAbstractItemModel>
 #include <QDir>
 #include <QFileDialog>
-#include <QHash>
 #include <QFileInfo>
+#include <QHash>
 #include <QLocale>
 #include <QQmlEngine>
 #include <QSqlDatabase>
@@ -36,9 +36,9 @@
 #include "qml/qmllibrarytracklistmodel.h"
 #include "qmltrackproxy.h"
 #include "sources/soundsourceproxy.h"
-#include "track/trackref.h"
 #include "track/cue.h"
 #include "track/track.h"
+#include "track/trackref.h"
 #include "util/assert.h"
 #include "util/db/dbconnectionpooled.h"
 
@@ -476,9 +476,7 @@ QVariantList QmlLibraryProxy::findDuplicates() const {
         result.append(group);
     }
     std::sort(result.begin(), result.end(), [](const QVariant& a, const QVariant& b) {
-        return a.toMap().value(QStringLiteral("title")).toString().compare(
-                       b.toMap().value(QStringLiteral("title")).toString(),
-                       Qt::CaseInsensitive) < 0;
+        return a.toMap().value(QStringLiteral("title")).toString().compare(b.toMap().value(QStringLiteral("title")).toString(), Qt::CaseInsensitive) < 0;
     });
     return result;
 }
@@ -657,9 +655,10 @@ bool QmlLibraryProxy::importCollectionXml(const QString& path) {
         return false;
     }
 
-    const QString text = tr("Added %1 track(s) and reused %2. "
-                            "Created %3 playlist(s) and %4 folder(s); "
-                            "%5 playlist(s) replaced, %6 cue(s) imported.")
+    const QString text = tr(
+            "Added %1 track(s) and reused %2. "
+            "Created %3 playlist(s) and %4 folder(s); "
+            "%5 playlist(s) replaced, %6 cue(s) imported.")
                                  .arg(result.tracksAdded)
                                  .arg(result.tracksReused)
                                  .arg(result.playlistsCreated)

@@ -6,8 +6,8 @@
 #include <QSet>
 #include <QStringList>
 #include <QTimer>
-#include <QVariantList>
 #include <QUrl>
+#include <QVariantList>
 
 #include "library/trackmodel.h"
 #include "qml/qmllibrarytracklistcolumn.h"

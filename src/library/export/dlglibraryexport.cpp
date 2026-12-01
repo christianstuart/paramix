@@ -258,8 +258,7 @@ void DlgLibraryExport::refreshDevices() {
                 root.startsWith(QStringLiteral("/run/media/")) ||
                 root.startsWith(QStringLiteral("/mnt/"));
 #ifdef Q_OS_WIN
-        removable = removable || (root.size() >= 2 && root.at(1) == QLatin1Char(':') &&
-                                         root.at(0).toUpper() != QLatin1Char('C'));
+        removable = removable || (root.size() >= 2 && root.at(1) == QLatin1Char(':') && root.at(0).toUpper() != QLatin1Char('C'));
 #endif
         if (!removable) {
             continue;
