@@ -178,7 +178,7 @@ QmlApplication::QmlApplication(
 
     m_pCoreServices->initialize();
     app->installEventFilter(m_pCoreServices->getKeyboardEventFilter().get());
-    registerImageProvider();
+    registerImageProvider(m_pAppEngine.get());
 
     if (!WaveformWidgetFactory::isCreated()) {
         WaveformWidgetFactory::createInstance();
@@ -336,8 +336,7 @@ QmlApplication::QmlApplication(
             this,
             [this]() {
                 if (!loadQml(m_mainFilePath)) {
-                    qWarning() << "Auto-reload failed to load QML. Exiting.";
-                    QCoreApplication::exit(-1);
+                    qWarning() << "Auto-reload failed; keeping the current interface";
                 }
             });
 
@@ -493,24 +492,27 @@ void QmlApplication::updateSpinnyCoverControls() {
 }
 
 bool QmlApplication::loadQml(const QString& path) {
-    // QQmlApplicationEngine::load creates a new window but also leaves the old one,
-    // so it is necessary to destroy the old QQmlApplicationEngine and create a new one.
-    m_pAppEngine = std::make_unique<QQmlApplicationEngine>();
-    m_pAppEngine->setUiLanguage(QLocale().name());
+    // Build the replacement engine before touching the running one, so a failed
+    // reload (for example while an editor is still saving a file) leaves the
+    // current interface intact.
+    auto pEngine = std::make_unique<QQmlApplicationEngine>();
+    pEngine->setUiLanguage(QLocale().name());
 
-    m_autoReload.clear();
-    m_pAppEngine->addUrlInterceptor(&m_autoReload);
-    m_pAppEngine->addImportPath(QStringLiteral(":/mixxx.org/imports"));
+    pEngine->addUrlInterceptor(&m_autoReload);
+    pEngine->addImportPath(QStringLiteral(":/mixxx.org/imports"));
 
-    registerImageProvider();
+    registerImageProvider(pEngine.get());
 
-    m_pAppEngine->load(path);
-    const auto rootObjects = m_pAppEngine->rootObjects();
+    pEngine->load(path);
+    const auto rootObjects = pEngine->rootObjects();
     if (rootObjects.isEmpty()) {
         qWarning() << "Failed to load QML file" << path;
-        m_pAppEngine.reset();
         return false;
     }
+
+    // The replacement loaded successfully; retire the previous engine and its
+    // window. Only now is it safe to discard the working interface.
+    m_pAppEngine = std::move(pEngine);
 
     for (auto* item : rootObjects) {
         auto* pWindow = qobject_cast<QQuickWindow*>(item);
@@ -523,8 +525,8 @@ bool QmlApplication::loadQml(const QString& path) {
     return true;
 }
 
-void QmlApplication::registerImageProvider() {
-    if (!m_pAppEngine) {
+void QmlApplication::registerImageProvider(QQmlApplicationEngine* pEngine) {
+    if (!pEngine) {
         return;
     }
 
@@ -534,7 +536,7 @@ void QmlApplication::registerImageProvider() {
     }
 
     auto* pImageProvider = new AsyncImageProvider(pTrackCollectionManager);
-    m_pAppEngine->addImageProvider(AsyncImageProvider::kProviderName, pImageProvider);
+    pEngine->addImageProvider(AsyncImageProvider::kProviderName, pImageProvider);
 }
 
 } // namespace qml

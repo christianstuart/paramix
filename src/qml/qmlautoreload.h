@@ -2,6 +2,7 @@
 
 #include <QObject>
 #include <QQmlAbstractUrlInterceptor>
+#include <QTimer>
 
 #include "util/autofilereloader.h"
 
@@ -24,6 +25,7 @@ class QmlAutoReload : public QObject, public QQmlAbstractUrlInterceptor {
 
   private:
     AutoFileReloader m_autoReloader;
+    QTimer m_reloadTimer;
 };
 
 } // namespace qml
