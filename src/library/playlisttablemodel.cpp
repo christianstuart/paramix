@@ -172,13 +172,21 @@ void PlaylistTableModel::selectPlaylist(int playlistId) {
             // the same value as the cover digest.
             << LIBRARYTABLE_COVERART_DIGEST + " AS " + LIBRARYTABLE_COVERART;
 
+    // Extra view columns used by the track filter's extra SQL predicate. They
+    // are not part of the model's column list.
+    QStringList viewColumns = columns;
+    viewColumns << "library.bpm AS bpm"
+                << "library.key AS key"
+                << "library.rating AS rating"
+                << "library.color AS color";
+
     QString queryString = QString(
             "CREATE TEMPORARY VIEW IF NOT EXISTS %1 AS "
             "SELECT %2 FROM PlaylistTracks "
             "INNER JOIN library ON library.id = PlaylistTracks.track_id "
             "WHERE PlaylistTracks.playlist_id = %3")
                                   .arg(escaper.escapeString(playlistTableName),
-                                          columns.join(","),
+                                          viewColumns.join(","),
                                           QString::number(playlistId));
     query.prepare(queryString);
     if (!query.exec()) {
@@ -438,6 +446,14 @@ TrackModel::Capabilities PlaylistTableModel::getCapabilities() const {
     bool locked = m_pTrackCollectionManager->internalCollection()->getPlaylistDAO().isPlaylistLocked(m_iPlaylistId);
     if (locked) {
         caps |= Capability::Locked;
+    }
+    if (m_smartPlaylist) {
+        // The rows are a cache of the rule. Let the user edit metadata and
+        // load tracks, but not add, remove or reorder them by hand.
+        caps &= ~(Capability::ReceiveDrops |
+                Capability::Reorder |
+                Capability::AddToTrackSet |
+                Capability::RemovePlaylist);
     }
 
     return caps;

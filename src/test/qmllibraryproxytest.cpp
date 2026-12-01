@@ -31,6 +31,10 @@
 #include "library/trackcollection.h"
 #include "library/trackcollectionmanager.h"
 #include "library/trackmodel.h"
+#include "library/smartplaylist/smartplaylistrule.h"
+#include "library/smartplaylist/smartplaylistservice.h"
+#include "library/taglistfeature.h"
+#include "qml/qmlmytagproxy.h"
 #include "library/trackset/crate/crate.h"
 #include "library/trackset/crate/cratefeature.h"
 #include "library/trackset/playlistfeature.h"
@@ -919,6 +923,312 @@ TEST_F(QmlLibraryProxyTest, SidebarHistoryProtectsTodaysPlaylist) {
     sidebar.invokeContextMenuAction(todayIndex, QStringLiteral("lock"));
     QTest::qWait(0);
     EXPECT_FALSE(playlistDao.isPlaylistLocked(playlistId));
+}
+
+TEST_F(QmlLibraryProxyTest, TrackFilterNarrowsPlaylistsByColumnsAndTags) {
+    mixxx::qml::QmlSidebarModelProxy sidebar;
+    sidebar.setColumns({});
+    sidebar.update();
+
+    const QList<TrackId> trackIds = insertLibraryTracks(m_libraryTracksDir, 3);
+    ASSERT_EQ(3, trackIds.size());
+
+    QSqlDatabase db = mixxx::qml::QmlLibraryProxy::get()
+                              ->trackCollectionManager()
+                              ->internalCollection()
+                              ->database();
+    const auto setField = [&db](const TrackId& id, const QString& field, const QVariant& value) {
+        QSqlQuery query(db);
+        query.prepare(QStringLiteral("UPDATE library SET %1 = :value WHERE id = :id")
+                              .arg(field));
+        query.bindValue(QStringLiteral(":value"), value);
+        query.bindValue(QStringLiteral(":id"), id.toVariant());
+        ASSERT_TRUE(query.exec());
+    };
+    setField(trackIds.at(0), QStringLiteral("bpm"), 120.0);
+    setField(trackIds.at(0), QStringLiteral("key"), QStringLiteral("1A"));
+    setField(trackIds.at(0), QStringLiteral("rating"), 5);
+    setField(trackIds.at(0), QStringLiteral("color"), 1);
+    setField(trackIds.at(1), QStringLiteral("bpm"), 128.0);
+    setField(trackIds.at(1), QStringLiteral("key"), QStringLiteral("2A"));
+
+    PlaylistDAO& playlistDao = mixxx::qml::QmlLibraryProxy::get()
+                                       ->trackCollectionManager()
+                                       ->internalCollection()
+                                       ->getPlaylistDAO();
+    const int playlistId = playlistDao.createPlaylist(QStringLiteral("Filter me"));
+    ASSERT_GE(playlistId, 0);
+    ASSERT_TRUE(playlistDao.appendTracksToPlaylist(trackIds, playlistId));
+
+    const int playlistRow = findFeatureRow<PlaylistFeature>(sidebar);
+    ASSERT_GE(playlistRow, 0);
+    const QModelIndex playlistIndex = findPlaylistIndex(
+            sidebar, sidebar.index(playlistRow, 0), playlistId);
+    ASSERT_TRUE(playlistIndex.isValid());
+    sidebar.activate(playlistIndex);
+    ASSERT_NE(nullptr, sidebar.tracklist());
+    auto* pTrackList = sidebar.tracklist();
+    EXPECT_EQ(3, pTrackList->rowCount());
+
+    pTrackList->applyTrackFilter(0, 0, QStringLiteral("1A"), 0, -1, {});
+    EXPECT_EQ(1, pTrackList->rowCount());
+    pTrackList->clearTrackFilter();
+    EXPECT_EQ(3, pTrackList->rowCount());
+
+    pTrackList->applyTrackFilter(0, 0, QString(), 4, -1, {});
+    EXPECT_EQ(1, pTrackList->rowCount());
+    pTrackList->clearTrackFilter();
+
+    pTrackList->applyTrackFilter(0, 0, QString(), 0, 1, {});
+    EXPECT_EQ(1, pTrackList->rowCount());
+    pTrackList->clearTrackFilter();
+
+    MyTagDao& tags = mixxx::qml::QmlLibraryProxy::get()
+                             ->trackCollectionManager()
+                             ->internalCollection()
+                             ->getMyTagDAO();
+    const int category = tags.ensureDefaultCategory();
+    const int tagId = tags.createTag(category, QStringLiteral("Filter tag"));
+    ASSERT_GE(tagId, 0);
+    const QList<TrackId> tagged{trackIds.at(2)};
+    ASSERT_TRUE(tags.setTagOnTracks(tagged, tagId, true));
+    pTrackList->applyTrackFilter(0, 0, QString(), 0, -1,
+            QVariantList{tagId});
+    EXPECT_EQ(1, pTrackList->rowCount());
+    pTrackList->clearTrackFilter();
+    EXPECT_EQ(3, pTrackList->rowCount());
+}
+
+TEST_F(QmlLibraryProxyTest, DuplicateFinderGroupsAndRemovesCopies) {
+    mixxx::qml::QmlLibraryProxy libraryProxy;
+    const QList<TrackId> trackIds = insertLibraryTracks(m_libraryTracksDir, 2);
+    ASSERT_EQ(2, trackIds.size());
+
+    QSqlQuery query(mixxx::qml::QmlLibraryProxy::get()
+                            ->trackCollectionManager()
+                            ->internalCollection()
+                            ->database());
+    query.prepare(QStringLiteral(
+            "UPDATE library SET title = 'Same', artist = 'Same' WHERE id IN (?, ?)"));
+    query.addBindValue(trackIds.at(0).toVariant());
+    query.addBindValue(trackIds.at(1).toVariant());
+    ASSERT_TRUE(query.exec());
+
+    const QVariantList groups = libraryProxy.findDuplicates();
+    ASSERT_EQ(1, groups.size());
+    const QVariantList copies = groups.first().toMap()
+                                        .value(QStringLiteral("tracks"))
+                                        .toList();
+    ASSERT_EQ(2, copies.size());
+
+    ASSERT_EQ(1, libraryProxy.removeTracksFromCollection(
+                         {trackIds.at(1).toString()}));
+    EXPECT_TRUE(libraryProxy.findDuplicates().isEmpty());
+}
+
+TEST_F(QmlLibraryProxyTest, MissingFilesProxyListsAndRelocates) {
+    mixxx::qml::QmlLibraryProxy libraryProxy;
+    const QList<TrackId> trackIds = insertLibraryTracks(m_libraryTracksDir, 1);
+    ASSERT_EQ(1, trackIds.size());
+    const QString trackId = trackIds.first().toString();
+
+    QSqlQuery query(mixxx::qml::QmlLibraryProxy::get()
+                            ->trackCollectionManager()
+                            ->internalCollection()
+                            ->database());
+    query.prepare(QStringLiteral(
+            "UPDATE track_locations SET fs_deleted = 1 "
+            "WHERE id = (SELECT location FROM library WHERE id = :id)"));
+    query.bindValue(QStringLiteral(":id"), trackIds.first().toVariant());
+    ASSERT_TRUE(query.exec());
+
+    const QVariantList missing = libraryProxy.missingTracks();
+    ASSERT_EQ(1, missing.size());
+    EXPECT_EQ(trackId, missing.first().toMap().value(QStringLiteral("id")).toString());
+
+    const QString fixture =
+            getTestDir().filePath(QStringLiteral("fixtures/beatgrid_128bpm.wav"));
+    const QString relocated = m_libraryTracksDir.filePath(QStringLiteral("relocated.wav"));
+    ASSERT_TRUE(QFile::copy(fixture, relocated));
+    ASSERT_TRUE(libraryProxy.relocateTrack(trackId, relocated));
+    EXPECT_TRUE(libraryProxy.missingTracks().isEmpty());
+}
+
+TEST_F(QmlLibraryProxyTest, MyTagProxyAddsRemovesAndSharesTags) {
+    const QList<TrackId> trackIds = insertLibraryTracks(m_libraryTracksDir, 2);
+    ASSERT_EQ(2, trackIds.size());
+
+    mixxx::qml::QmlMyTagProxy tags;
+    const QVariantList categories = tags.categories();
+    ASSERT_FALSE(categories.isEmpty());
+    const int categoryId = categories.first()
+                                   .toMap()
+                                   .value(QStringLiteral("id"))
+                                   .toInt();
+    ASSERT_GE(categoryId, 0);
+
+    const int tagId = tags.createTag(categoryId);
+    ASSERT_GE(tagId, 0);
+    const QStringList first{trackIds.at(0).toString()};
+    const QStringList both{trackIds.at(0).toString(), trackIds.at(1).toString()};
+
+    ASSERT_TRUE(tags.setTag(first, tagId, true));
+    EXPECT_TRUE(tags.commonTags(first).contains(tagId));
+    EXPECT_FALSE(tags.commonTags(both).contains(tagId));
+
+    ASSERT_TRUE(tags.setTag(both, tagId, true));
+    EXPECT_TRUE(tags.commonTags(both).contains(tagId));
+
+    ASSERT_TRUE(tags.setTag(both, tagId, false));
+    EXPECT_FALSE(tags.commonTags(both).contains(tagId));
+    EXPECT_TRUE(tags.deleteTag(tagId));
+}
+
+TEST_F(QmlLibraryProxyTest, SmartPlaylistEditorCreatesAndEditsThroughTheSidebar) {
+    mixxx::qml::QmlSidebarModelProxy sidebar;
+    sidebar.setColumns({});
+    sidebar.update();
+
+    const QList<TrackId> trackIds = insertLibraryTracks(m_libraryTracksDir, 3);
+    ASSERT_EQ(3, trackIds.size());
+
+    const int playlistRow = findFeatureRow<PlaylistFeature>(sidebar);
+    ASSERT_GE(playlistRow, 0);
+    const QModelIndex playlistsRoot = sidebar.index(playlistRow, 0);
+    ASSERT_TRUE(playlistsRoot.isValid());
+
+    const QVariantMap createData = sidebar.smartPlaylistEditorData(playlistsRoot, true);
+    ASSERT_FALSE(createData.isEmpty());
+    QVariantList conditions = createData.value(QStringLiteral("conditions")).toList();
+    ASSERT_EQ(1, conditions.size());
+    QVariantMap condition = conditions.at(0).toMap();
+    condition.insert(QStringLiteral("property"), QStringLiteral("artist"));
+    condition.insert(QStringLiteral("op"), QStringLiteral("8"));
+    condition.insert(QStringLiteral("left"), QStringLiteral("Artist"));
+    conditions[0] = condition;
+
+    ASSERT_TRUE(sidebar.saveSmartPlaylist(playlistsRoot, true,
+            QStringLiteral("Editor Smart"), QStringLiteral("all"), conditions));
+
+    PlaylistDAO& playlistDao = mixxx::qml::QmlLibraryProxy::get()
+                                       ->trackCollectionManager()
+                                       ->internalCollection()
+                                       ->getPlaylistDAO();
+    const int playlistId = playlistDao.getPlaylistIdFromName(
+            QStringLiteral("Editor Smart"));
+    ASSERT_NE(kInvalidPlaylistId, playlistId);
+    EXPECT_TRUE(playlistDao.isSmartPlaylist(playlistId));
+    EXPECT_EQ(3, playlistDao.getTrackIdsInPlaylistOrder(playlistId).size());
+
+    const QModelIndex smartIndex = findPlaylistIndex(
+            sidebar, sidebar.index(playlistRow, 0), playlistId);
+    ASSERT_TRUE(smartIndex.isValid());
+    const QVariantMap editData = sidebar.smartPlaylistEditorData(smartIndex, false);
+    ASSERT_FALSE(editData.isEmpty());
+    EXPECT_EQ(QStringLiteral("Editor Smart"),
+            editData.value(QStringLiteral("name")).toString());
+
+    QVariantList narrowed = editData.value(QStringLiteral("conditions")).toList();
+    ASSERT_FALSE(narrowed.isEmpty());
+    QVariantMap narrowedCondition = narrowed.at(0).toMap();
+    narrowedCondition.insert(QStringLiteral("property"), QStringLiteral("name"));
+    narrowedCondition.insert(QStringLiteral("left"), QStringLiteral("A"));
+    narrowed[0] = narrowedCondition;
+    ASSERT_TRUE(sidebar.saveSmartPlaylist(smartIndex, false,
+            QStringLiteral("Editor Smart"), QStringLiteral("all"), narrowed));
+    EXPECT_EQ(1, playlistDao.getTrackIdsInPlaylistOrder(playlistId).size());
+}
+
+TEST_F(QmlLibraryProxyTest, SmartPlaylistMaterializesAndOpensReadOnly) {
+    mixxx::qml::QmlSidebarModelProxy sidebar;
+    sidebar.setColumns({});
+    sidebar.update();
+
+    const QList<TrackId> trackIds = insertLibraryTracks(m_libraryTracksDir, 3);
+    ASSERT_EQ(3, trackIds.size());
+
+    PlaylistDAO& playlistDao = mixxx::qml::QmlLibraryProxy::get()
+                                       ->trackCollectionManager()
+                                       ->internalCollection()
+                                       ->getPlaylistDAO();
+    const int playlistId = playlistDao.createPlaylist(
+            QStringLiteral("Smart playlist"));
+    ASSERT_GE(playlistId, 0);
+
+    SmartPlaylistRule rule;
+    rule.logic = SmartPlaylistRule::Logic::All;
+    SmartPlaylistCondition condition;
+    condition.property = QStringLiteral("artist");
+    condition.op = QStringLiteral("8");
+    condition.left = QStringLiteral("Artist");
+    rule.conditions.append(condition);
+    ASSERT_TRUE(playlistDao.setSmartRule(playlistId, rule.toXml(playlistId)));
+    // The sidebar was built before the rule was stored; a rename makes it
+    // rebuild and pick up the intelligent-playlist node kind.
+    playlistDao.renamePlaylist(playlistId, QStringLiteral("Smart playlist"));
+
+    SmartPlaylistService service(
+            mixxx::qml::QmlLibraryProxy::get()
+                    ->trackCollectionManager()
+                    ->internalCollection());
+    ASSERT_TRUE(service.refresh(playlistId));
+    EXPECT_EQ(3, playlistDao.getTrackIdsInPlaylistOrder(playlistId).size());
+
+    const int playlistRow = findFeatureRow<PlaylistFeature>(sidebar);
+    ASSERT_GE(playlistRow, 0);
+    const QModelIndex playlistIndex = findPlaylistIndex(
+            sidebar, sidebar.index(playlistRow, 0), playlistId);
+    ASSERT_TRUE(playlistIndex.isValid());
+    sidebar.activate(playlistIndex);
+    ASSERT_NE(nullptr, sidebar.tracklist());
+    EXPECT_EQ(3, sidebar.tracklist()->rowCount());
+    EXPECT_FALSE(sidebar.tracklist()->hasCapabilities(
+            TrackModel::Capability::RemovePlaylist));
+    EXPECT_FALSE(sidebar.tracklist()->hasCapabilities(
+            TrackModel::Capability::Reorder));
+
+    // Narrowing the rule is reflected the next time the list is refreshed.
+    rule.conditions[0].property = QStringLiteral("name");
+    rule.conditions[0].left = QStringLiteral("A");
+    ASSERT_TRUE(playlistDao.setSmartRule(playlistId, rule.toXml(playlistId)));
+    ASSERT_TRUE(service.refresh(playlistId));
+    EXPECT_EQ(1, playlistDao.getTrackIdsInPlaylistOrder(playlistId).size());
+}
+
+TEST_F(QmlLibraryProxyTest, TagListCollectsAndClearsTracks) {
+    mixxx::qml::QmlSidebarModelProxy sidebar;
+    sidebar.setColumns({});
+    sidebar.update();
+
+    const int tagListRow = findFeatureRow<TagListFeature>(sidebar);
+    ASSERT_GE(tagListRow, 0);
+    const QModelIndex tagListRoot = sidebar.index(tagListRow, 0);
+    ASSERT_TRUE(tagListRoot.isValid());
+    sidebar.activate(tagListRoot);
+    ASSERT_NE(nullptr, sidebar.tracklist());
+    EXPECT_EQ(0, sidebar.tracklist()->rowCount());
+
+    const QList<TrackId> trackIds = insertLibraryTracks(m_libraryTracksDir, 2);
+    ASSERT_EQ(2, trackIds.size());
+    TagListFeature* pTagList = mixxx::qml::QmlLibraryProxy::get()->tagListFeature();
+    ASSERT_NE(nullptr, pTagList);
+    mixxx::qml::QmlLibraryProxy::get()->addTracksToTagList(trackIds);
+    EXPECT_EQ(2, sidebar.tracklist()->rowCount());
+
+    // The tag list is a hidden playlist, so it must not appear among the
+    // ordinary playlists.
+    PlaylistDAO& playlistDao = mixxx::qml::QmlLibraryProxy::get()
+                                       ->trackCollectionManager()
+                                       ->internalCollection()
+                                       ->getPlaylistDAO();
+    const QList<QPair<int, QString>> regular = playlistDao.getPlaylists(
+            PlaylistDAO::PLHT_NOT_HIDDEN);
+    for (const auto& playlist : regular) {
+        EXPECT_NE(pTagList->playlistId(), playlist.first);
+    }
+
+    pTagList->clearList();
+    EXPECT_EQ(0, sidebar.tracklist()->rowCount());
 }
 
 } // namespace

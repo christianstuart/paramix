@@ -282,6 +282,8 @@ QVariant SidebarModel::data(const QModelIndex& index, int role) const {
             return m_sFeatures[index.row()]->icon();
         case SidebarModel::IconNameRole:
             return m_sFeatures[index.row()]->iconName();
+        case SidebarModel::KindRole:
+            return QStringLiteral("feature");
         case Qt::FontRole: {
             auto* pFeature = m_sFeatures[index.row()];
             TreeItem* pTreeItem = nullptr;
@@ -325,6 +327,8 @@ QVariant SidebarModel::data(const QModelIndex& index, int role) const {
             return pTreeItem->getIcon();
         case SidebarModel::DataRole:
             return pTreeItem->getData();
+        case SidebarModel::KindRole:
+            return pTreeItem->kindName();
         case SidebarModel::IconNameRole:
             // TODO: Add support for icon names in tree items
         default:

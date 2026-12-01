@@ -20,6 +20,7 @@
 #include <vector>
 
 #include "library/export/rekordbox/rekordboxexportjob.h"
+#include "library/export/rekordbox/rekordboxexportmanifest.h"
 #include "library/export/rekordbox/rekordboxexportrequest.h"
 #include "test/librarytest.h"
 #include "track/beats.h"
@@ -275,6 +276,103 @@ TEST_F(RekordboxExportJobIntegrationTest, ReportsProgressAndCompletion) {
     EXPECT_FALSE(progressSpy.isEmpty());
     EXPECT_TRUE(QFileInfo::exists(
             m_deviceDir.filePath(QStringLiteral("PIONEER/rekordbox/export.pdb"))));
+}
+
+TEST_F(RekordboxExportJobIntegrationTest, ReplacingAnExportSwapsTheTree) {
+    ASSERT_TRUE(addTrack(QStringLiteral("one.wav"),
+            QStringLiteral("One"),
+            QStringLiteral("Artist A"),
+            QStringLiteral("Album A")));
+
+    RekordboxExportJob firstJob(nullptr, trackCollectionManager(), makeRequest());
+    QSignalSpy firstCompleted(&firstJob, &RekordboxExportJob::completed);
+    runJob(&firstJob);
+    ASSERT_EQ(1, firstCompleted.count());
+    ASSERT_TRUE(QFileInfo::exists(
+            m_deviceDir.filePath(QStringLiteral("PIONEER/rekordbox/export.pdb"))));
+
+    const QString marker =
+            m_deviceDir.filePath(QStringLiteral("PIONEER/old-marker"));
+    {
+        QFile file(marker);
+        ASSERT_TRUE(file.open(QIODevice::WriteOnly));
+        file.write("old");
+    }
+
+    auto request = makeRequest();
+    request->replaceExisting = true;
+    RekordboxExportJob secondJob(nullptr, trackCollectionManager(), request);
+    QSignalSpy secondCompleted(&secondJob, &RekordboxExportJob::completed);
+    QSignalSpy secondFailed(&secondJob, &RekordboxExportJob::failed);
+    runJob(&secondJob);
+
+    EXPECT_EQ(0, secondFailed.count());
+    EXPECT_EQ(1, secondCompleted.count());
+    EXPECT_FALSE(QFileInfo::exists(marker));
+    EXPECT_TRUE(QFileInfo::exists(
+            m_deviceDir.filePath(QStringLiteral("PIONEER/rekordbox/export.pdb"))));
+    // The staged swap must not leave its old-tree backups behind.
+    const QStringList leftovers = QDir(m_deviceDir.path())
+                                          .entryList(QDir::Dirs | QDir::Hidden |
+                                                          QDir::NoDotAndDotDot);
+    for (const QString& name : leftovers) {
+        EXPECT_FALSE(name.startsWith(QStringLiteral(".paramix-old-")));
+    }
+}
+
+TEST_F(RekordboxExportJobIntegrationTest, ReexportReusesUnchangedFiles) {
+    ASSERT_TRUE(addTrack(QStringLiteral("one.wav"),
+            QStringLiteral("One"),
+            QStringLiteral("Artist A"),
+            QStringLiteral("Album A")));
+    ASSERT_TRUE(addTrack(QStringLiteral("two.wav"),
+            QStringLiteral("Two"),
+            QStringLiteral("Artist B"),
+            QStringLiteral("Album B")));
+
+    RekordboxExportJob firstJob(nullptr, trackCollectionManager(), makeRequest());
+    QSignalSpy firstSummary(&firstJob, &RekordboxExportJob::syncSummary);
+    QSignalSpy firstFailed(&firstJob, &RekordboxExportJob::failed);
+    runJob(&firstJob);
+    ASSERT_EQ(0, firstFailed.count());
+    ASSERT_EQ(1, firstSummary.count());
+    EXPECT_EQ(0, firstSummary.at(0).at(0).toInt());
+    // The fixture tracks carry embedded cover art, so the first export writes
+    // at least one artwork file.
+    EXPECT_GE(firstSummary.at(0).at(2).toInt(), 1);
+
+    const QDir deviceDir(m_deviceDir.path());
+    ASSERT_TRUE(QFileInfo::exists(
+            deviceDir.filePath(RekordboxExportManifest::relativePath())));
+    const RekordboxExportManifest manifest = RekordboxExportManifest::read(deviceDir);
+    ASSERT_EQ(2, manifest.tracks.size());
+    for (const RekordboxManifestTrack& track : manifest.tracks) {
+        EXPECT_FALSE(track.artworkPath.isEmpty());
+        EXPECT_TRUE(QFileInfo::exists(deviceDir.filePath(track.artworkPath)));
+    }
+
+    auto request = makeRequest();
+    request->replaceExisting = true;
+    RekordboxExportJob secondJob(nullptr, trackCollectionManager(), request);
+    QSignalSpy secondSummary(&secondJob, &RekordboxExportJob::syncSummary);
+    QSignalSpy secondFailed(&secondJob, &RekordboxExportJob::failed);
+    runJob(&secondJob);
+
+    ASSERT_EQ(0, secondFailed.count());
+    ASSERT_EQ(1, secondSummary.count());
+    EXPECT_EQ(2, secondSummary.at(0).at(0).toInt()); // reused
+    EXPECT_EQ(0, secondSummary.at(0).at(1).toInt()); // copied
+
+    // Ids and paths stay stable across the incremental export.
+    const RekordboxExportManifest reexported = RekordboxExportManifest::read(deviceDir);
+    ASSERT_EQ(manifest.tracks.size(), reexported.tracks.size());
+    for (const RekordboxManifestTrack& before : manifest.tracks) {
+        const RekordboxManifestTrack* after =
+                reexported.findByLocation(before.sourceLocation);
+        ASSERT_NE(nullptr, after);
+        EXPECT_EQ(before.trackId, after->trackId);
+        EXPECT_EQ(before.relativePath, after->relativePath);
+    }
 }
 
 TEST_F(RekordboxExportJobIntegrationTest, CancelLeavesNoTree) {

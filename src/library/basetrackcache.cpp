@@ -477,20 +477,13 @@ void BaseTrackCache::filterAndSort(const QSet<TrackId>& trackIds,
         }
     }
 
-    // Note: don't use the extraFilter for m_pQueryParser->parseQuery(), just
-    // append it to searchQuery if not empty and let the parser construct
-    // a SQL query from it.
-    // The issue with the extraFilter is that the parser is assuming the input
-    // is a SQL string and creates a SqlNode from it, and the issue with that is
-    // that SqlNode::match(TrackPointer) always returns true -- which leads to
-    // false positive matches when we iterate over the dirty tracks below.
-    QString searchPlusExtraFilter = searchQuery;
-    if (!extraFilter.isEmpty()) {
-        searchPlusExtraFilter += ' ';
-        searchPlusExtraFilter += extraFilter;
-    }
+    // The extra filter is a SQL predicate, not search text. Passing it as the
+    // parser's SQL node keeps it out of the tokenized search query. SqlNode
+    // reports true for dirty tracks, so a dirty track stays visible until the
+    // next select; this is bounded to rows the cache already tracks.
+    const QString searchPlusExtraFilter = searchQuery;
     const std::unique_ptr<QueryNode> pQuery =
-            m_pQueryParser->parseQuery(searchPlusExtraFilter, QString());
+            m_pQueryParser->parseQuery(searchPlusExtraFilter, extraFilter);
 
     QString filter = pQuery->toSql();
     if (!filter.isEmpty()) {
@@ -503,7 +496,6 @@ void BaseTrackCache::filterAndSort(const QSet<TrackId>& trackIds,
     if (sDebug) {
         qDebug() << this << "select() executing:" << queryString;
     }
-
     QSqlQuery query(m_database);
     // This causes a memory savings since QSqlCachedResult (what QtSQLite uses)
     // won't allocate a giant in-memory table that we won't use at all.
@@ -543,7 +535,9 @@ void BaseTrackCache::filterAndSort(const QSet<TrackId>& trackIds,
     // membership of tracks in either set, we must then insertion-sort the
     // missing tracks into the resulting index list.
 
-    if (!m_bIsCaching || dirtyTracks.isEmpty()) {
+    if (!m_bIsCaching || dirtyTracks.isEmpty() || !extraFilter.isEmpty()) {
+        // A SQL predicate cannot be evaluated against a TrackPointer here, so
+        // dirty-track reconciliation waits for the next select.
         return;
     }
 

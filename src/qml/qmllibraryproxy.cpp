@@ -1,10 +1,17 @@
 #include "qml/qmllibraryproxy.h"
 
 #include <QAbstractItemModel>
+#include <QDir>
+#include <QFileDialog>
+#include <QHash>
+#include <QFileInfo>
 #include <QLocale>
 #include <QQmlEngine>
 #include <QSqlDatabase>
+#include <QSqlQuery>
 #include <QStringList>
+#include <QVariantMap>
+#include <algorithm>
 #include <cmath>
 
 #include "control/controlobject.h"
@@ -12,17 +19,24 @@
 #include "library/dao/analysisdao.h"
 #include "library/library.h"
 #include "library/library_prefs.h"
+#include "library/librarybackupmanager.h"
+#include "library/libraryprofiles.h"
+#include "library/libraryrelocator.h"
 #include "library/librarytablemodel.h"
 #include "library/trackcollection.h"
 #include "library/trackcollectionmanager.h"
 #ifdef __ENGINEPRIME__
 #include "library/export/libraryexporter.h"
 #endif
+#include "library/export/rekordbox/rekordboxxmlexporter.h"
+#include "library/export/rekordbox/rekordboxxmlimporter.h"
 #include "moc_qmllibraryproxy.cpp"
 #include "preferences/colorpalettesettings.h"
 #include "qml/qmlconfigproxy.h"
 #include "qml/qmllibrarytracklistmodel.h"
 #include "qmltrackproxy.h"
+#include "sources/soundsourceproxy.h"
+#include "track/trackref.h"
 #include "track/cue.h"
 #include "track/track.h"
 #include "util/assert.h"
@@ -280,6 +294,386 @@ bool QmlLibraryProxy::clearCachedWaveforms() {
             dbConnection, AnalysisDao::TYPE_WAVESUMMARY);
     refreshWaveformCacheDiskUsage();
     return waveformDeleted && summaryDeleted;
+}
+
+QStringList QmlLibraryProxy::availableKeys() const {
+    QStringList keys;
+    if (!m_pTrackCollectionManager) {
+        return keys;
+    }
+    QSqlQuery query(m_pTrackCollectionManager->internalCollection()->database());
+    if (!query.exec(QStringLiteral(
+                "SELECT DISTINCT key FROM library "
+                "WHERE key IS NOT NULL AND key <> '' "
+                "AND COALESCE(mixxx_deleted, 0) = 0 ORDER BY key"))) {
+        return keys;
+    }
+    while (query.next()) {
+        keys.append(query.value(0).toString());
+    }
+    return keys;
+}
+
+QVariantList QmlLibraryProxy::missingTracks() const {
+    QVariantList result;
+    if (!m_pTrackCollectionManager) {
+        return result;
+    }
+    QSqlQuery query(m_pTrackCollectionManager->internalCollection()->database());
+    if (!query.exec(QStringLiteral(
+                "SELECT library.id, library.title, library.artist, "
+                "library.album, track_locations.location "
+                "FROM library JOIN track_locations "
+                "ON track_locations.id = library.location "
+                "WHERE track_locations.fs_deleted = 1 "
+                "ORDER BY library.artist, library.title"))) {
+        return result;
+    }
+    while (query.next()) {
+        QVariantMap row;
+        row.insert(QStringLiteral("id"), query.value(0).toString());
+        row.insert(QStringLiteral("title"), query.value(1).toString());
+        row.insert(QStringLiteral("artist"), query.value(2).toString());
+        row.insert(QStringLiteral("album"), query.value(3).toString());
+        row.insert(QStringLiteral("location"), query.value(4).toString());
+        result.append(row);
+    }
+    return result;
+}
+
+bool QmlLibraryProxy::relocateTrack(const QString& trackId, const QString& path) {
+    if (!m_pTrackCollectionManager) {
+        return false;
+    }
+    bool ok = false;
+    const int id = trackId.toInt(&ok);
+    if (!ok || id <= 0) {
+        return false;
+    }
+    LibraryRelocator relocator(m_pTrackCollectionManager->internalCollection());
+    if (!relocator.relocate(TrackId(QVariant(id)), path)) {
+        return false;
+    }
+    emit missingTracksChanged();
+    return true;
+}
+
+int QmlLibraryProxy::autoRelocateTracks(const QStringList& trackIds,
+        const QString& root) {
+    if (!m_pTrackCollectionManager) {
+        return 0;
+    }
+    QList<TrackId> ids;
+    for (const QString& trackId : trackIds) {
+        bool ok = false;
+        const int id = trackId.toInt(&ok);
+        if (ok && id > 0) {
+            ids.append(TrackId(QVariant(id)));
+        }
+    }
+    LibraryRelocator relocator(m_pTrackCollectionManager->internalCollection());
+    const int relocated = relocator.autoRelocate(ids, {root});
+    emit missingTracksChanged();
+    return relocated;
+}
+
+int QmlLibraryProxy::removeMissingTracks(const QStringList& trackIds) {
+    if (!m_pTrackCollectionManager) {
+        return 0;
+    }
+    QList<TrackRef> refs;
+    QSqlQuery query(m_pTrackCollectionManager->internalCollection()->database());
+    for (const QString& trackId : trackIds) {
+        bool ok = false;
+        const int id = trackId.toInt(&ok);
+        if (!ok || id <= 0) {
+            continue;
+        }
+        query.prepare(QStringLiteral(
+                "SELECT track_locations.location FROM track_locations "
+                "JOIN library ON library.location = track_locations.id "
+                "WHERE library.id = :id"));
+        query.bindValue(QStringLiteral(":id"), id);
+        if (query.exec() && query.next()) {
+            refs.append(TrackRef::fromFilePath(
+                    query.value(0).toString(), TrackId(QVariant(id))));
+        }
+    }
+    if (!refs.isEmpty()) {
+        m_pTrackCollectionManager->purgeTracks(refs);
+        emit missingTracksChanged();
+    }
+    return refs.size();
+}
+
+QString QmlLibraryProxy::chooseRelocateFile(const QString& suggestedPath) const {
+    const QFileInfo suggested(suggestedPath);
+    const QString filter = tr("Audio Files (%1);;All Files (*)")
+                                   .arg(SoundSourceProxy::getSupportedFileNamePatterns()
+                                                   .join(QLatin1Char(' ')));
+    return QFileDialog::getOpenFileName(nullptr,
+            tr("Relocate Track"),
+            suggested.absolutePath(),
+            filter);
+}
+
+QString QmlLibraryProxy::chooseFolder(const QString& title) const {
+    return QFileDialog::getExistingDirectory(nullptr, title, QDir::homePath());
+}
+
+void QmlLibraryProxy::showMissingFiles() {
+    emit missingFilesRequested();
+}
+
+QVariantList QmlLibraryProxy::findDuplicates() const {
+    QVariantList result;
+    if (!m_pTrackCollectionManager) {
+        return result;
+    }
+    QSqlQuery query(m_pTrackCollectionManager->internalCollection()->database());
+    if (!query.exec(QStringLiteral(
+                "SELECT library.id, library.title, library.artist, "
+                "track_locations.location, library.duration "
+                "FROM library JOIN track_locations "
+                "ON track_locations.id = library.location "
+                "WHERE COALESCE(library.mixxx_deleted, 0) = 0 "
+                "AND TRIM(library.title) <> '' "
+                "ORDER BY library.title COLLATE NOCASE, library.artist COLLATE NOCASE"))) {
+        return result;
+    }
+
+    QHash<QString, QList<QVariantMap>> groups;
+    while (query.next()) {
+        const QString title = query.value(1).toString();
+        const QString artist = query.value(2).toString();
+        const QString key = title.trimmed().toCaseFolded() +
+                QChar(0x1f) + artist.trimmed().toCaseFolded();
+        QVariantMap row;
+        row.insert(QStringLiteral("id"), query.value(0).toString());
+        row.insert(QStringLiteral("title"), title);
+        row.insert(QStringLiteral("artist"), artist);
+        row.insert(QStringLiteral("path"), query.value(3).toString());
+        row.insert(QStringLiteral("present"),
+                QFileInfo(query.value(3).toString()).isFile());
+        row.insert(QStringLiteral("duration"), query.value(4).toDouble());
+        groups[key].append(row);
+    }
+
+    for (auto it = groups.constBegin(); it != groups.constEnd(); ++it) {
+        if (it.value().size() < 2) {
+            continue;
+        }
+        QVariantMap group;
+        group.insert(QStringLiteral("title"),
+                it.value().first().value(QStringLiteral("title")));
+        group.insert(QStringLiteral("artist"),
+                it.value().first().value(QStringLiteral("artist")));
+        QVariantList tracks;
+        for (const QVariantMap& track : it.value()) {
+            tracks.append(track);
+        }
+        group.insert(QStringLiteral("tracks"), tracks);
+        result.append(group);
+    }
+    std::sort(result.begin(), result.end(), [](const QVariant& a, const QVariant& b) {
+        return a.toMap().value(QStringLiteral("title")).toString().compare(
+                       b.toMap().value(QStringLiteral("title")).toString(),
+                       Qt::CaseInsensitive) < 0;
+    });
+    return result;
+}
+
+int QmlLibraryProxy::removeTracksFromCollection(const QStringList& trackIds) {
+    if (!m_pTrackCollectionManager) {
+        return 0;
+    }
+    QList<TrackId> ids;
+    for (const QString& trackId : trackIds) {
+        bool ok = false;
+        const int id = trackId.toInt(&ok);
+        if (ok && id > 0) {
+            ids.append(TrackId(QVariant(id)));
+        }
+    }
+    if (ids.isEmpty()) {
+        return 0;
+    }
+    QList<TrackRef> refs;
+    QSqlQuery query(m_pTrackCollectionManager->internalCollection()->database());
+    for (const TrackId& id : ids) {
+        query.prepare(QStringLiteral(
+                "SELECT track_locations.location FROM track_locations "
+                "JOIN library ON library.location = track_locations.id "
+                "WHERE library.id = :id"));
+        query.bindValue(QStringLiteral(":id"), id.toVariant());
+        if (query.exec() && query.next()) {
+            refs.append(TrackRef::fromFilePath(query.value(0).toString(), id));
+        }
+    }
+    if (refs.isEmpty()) {
+        return 0;
+    }
+    m_pTrackCollectionManager->purgeTracks(refs);
+    emit missingTracksChanged();
+    return refs.size();
+}
+
+void QmlLibraryProxy::showDuplicates() {
+    emit duplicatesRequested();
+}
+
+QVariantList QmlLibraryProxy::libraryProfiles() const {
+    QVariantList result;
+    LibraryProfileManager manager;
+    for (const LibraryProfile& profile : manager.profiles()) {
+        QVariantMap row;
+        row.insert(QStringLiteral("id"), profile.id);
+        row.insert(QStringLiteral("name"), profile.name);
+        row.insert(QStringLiteral("path"), profile.path);
+        row.insert(QStringLiteral("current"), profile.current);
+        row.insert(QStringLiteral("isDefault"), profile.isDefault);
+        result.append(row);
+    }
+    return result;
+}
+
+bool QmlLibraryProxy::addLibraryProfile(const QString& name, const QString& path) {
+    LibraryProfileManager manager;
+    return manager.addProfile(name, path);
+}
+
+bool QmlLibraryProxy::switchLibraryProfile(const QString& path) {
+    LibraryProfileManager manager;
+    return manager.switchProfile(path);
+}
+
+void QmlLibraryProxy::useDefaultLibraryProfile() {
+    LibraryProfileManager manager;
+    manager.switchProfile(QString());
+}
+
+void QmlLibraryProxy::showLibraryProfiles() {
+    emit libraryProfilesRequested();
+}
+
+namespace {
+
+std::unique_ptr<LibraryBackupManager> makeBackupManager() {
+    Library* pLibrary = QmlLibraryProxy::get();
+    const UserSettingsPointer pConfig = QmlConfigProxy::get();
+    if (pLibrary == nullptr || !pConfig) {
+        return nullptr;
+    }
+    return std::make_unique<LibraryBackupManager>(
+            pLibrary->trackCollectionManager()->internalCollection(), pConfig);
+}
+
+} // namespace
+
+QVariantList QmlLibraryProxy::listBackups() const {
+    QVariantList result;
+    const auto manager = makeBackupManager();
+    if (!manager) {
+        return result;
+    }
+    for (const LibraryBackup& backup : manager->listBackups()) {
+        QVariantMap row;
+        row.insert(QStringLiteral("name"), backup.name);
+        row.insert(QStringLiteral("path"), backup.path);
+        row.insert(QStringLiteral("size"), backup.sizeBytes);
+        row.insert(QStringLiteral("created"), backup.created);
+        result.append(row);
+    }
+    return result;
+}
+
+QString QmlLibraryProxy::createBackup() {
+    const auto manager = makeBackupManager();
+    if (!manager) {
+        return QString();
+    }
+    return manager->createBackup();
+}
+
+bool QmlLibraryProxy::deleteBackup(const QString& name) {
+    const auto manager = makeBackupManager();
+    return manager && manager->deleteBackup(name);
+}
+
+bool QmlLibraryProxy::restoreBackup(const QString& name) {
+    const auto manager = makeBackupManager();
+    return manager && manager->restoreBackup(name);
+}
+
+QString QmlLibraryProxy::backupDirectory() const {
+    const auto manager = makeBackupManager();
+    return manager ? manager->backupDirectory() : QString();
+}
+
+bool QmlLibraryProxy::setBackupDirectory(const QString& path) {
+    const auto manager = makeBackupManager();
+    return manager && manager->setBackupDirectory(path);
+}
+
+void QmlLibraryProxy::showBackups() {
+    emit backupsRequested();
+}
+
+QString QmlLibraryProxy::chooseXmlExportFile() const {
+    return QFileDialog::getSaveFileName(nullptr,
+            tr("Export Collection as XML"),
+            QDir::homePath() + QStringLiteral("/collection.xml"),
+            tr("rekordbox XML (*.xml)"));
+}
+
+bool QmlLibraryProxy::exportCollectionXml(const QString& path) {
+    if (!m_pTrackCollectionManager || path.isEmpty()) {
+        return false;
+    }
+    rekordbox::RekordboxXmlExporter exporter(m_pTrackCollectionManager);
+    return exporter.exportToFile(path);
+}
+
+QString QmlLibraryProxy::chooseXmlImportFile() const {
+    return QFileDialog::getOpenFileName(nullptr,
+            tr("Import Collection from XML"),
+            QDir::homePath(),
+            tr("rekordbox XML (*.xml)"));
+}
+
+bool QmlLibraryProxy::importCollectionXml(const QString& path) {
+    if (!m_pTrackCollectionManager || path.isEmpty()) {
+        return false;
+    }
+    rekordbox::RekordboxXmlImporter importer(m_pTrackCollectionManager);
+    const rekordbox::RekordboxXmlImportResult result = importer.importFromFile(path);
+
+    // The summary dialog is generic; reuse it so the import reports its
+    // outcome the same way a library scan does.
+    if (!result.success) {
+        const QString details = result.skippedTracks.join(QLatin1Char('\n'));
+        emit libraryScanSummaryAvailable(
+                tr("Import Collection from XML"), result.error, details);
+        return false;
+    }
+
+    const QString text = tr("Added %1 track(s) and reused %2. "
+                            "Created %3 playlist(s) and %4 folder(s); "
+                            "%5 playlist(s) replaced, %6 cue(s) imported.")
+                                 .arg(result.tracksAdded)
+                                 .arg(result.tracksReused)
+                                 .arg(result.playlistsCreated)
+                                 .arg(result.foldersCreated)
+                                 .arg(result.playlistsReplaced)
+                                 .arg(result.cuesImported);
+    QStringList details;
+    if (result.tracksSkipped > 0) {
+        details.append(tr("%n track(s) were skipped.", nullptr, result.tracksSkipped));
+        details.append(result.skippedTracks.join(QLatin1Char('\n')));
+    }
+    emit libraryScanSummaryAvailable(
+            tr("Import Collection from XML"), text, details.join(QLatin1Char('\n')));
+    return true;
 }
 
 void QmlLibraryProxy::deliverPendingLibraryScanSummary() {

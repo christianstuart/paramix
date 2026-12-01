@@ -1,7 +1,11 @@
 #include "database/mixxxdb.h"
 
+#include <QDateTime>
 #include <QDir>
+#include <QFile>
+#include <QFileInfo>
 #include <QSqlQuery>
+#include <QUrl>
 #include <QVariant>
 
 #include "database/schemamanager.h"
@@ -14,7 +18,7 @@
 const QString MixxxDb::kDefaultSchemaFile(":/schema.xml");
 
 // static
-const int MixxxDb::kRequiredSchemaVersion = 42;
+const int MixxxDb::kRequiredSchemaVersion = 46;
 
 namespace {
 
@@ -71,10 +75,78 @@ MixxxDb::MixxxDb(
         : m_pDbConnectionPool(std::make_shared<mixxx::DbConnectionPool>(dbConnectionParams(pConfig, inMemoryConnection), "MIXXX")) {
 }
 
+namespace {
+
+/// Keeps a copy of the database before an upgrade changes it. A failed copy
+/// is logged but does not block the upgrade: existing installs must still be
+/// able to open their library.
+void backupBeforeSchemaUpgrade(const QSqlDatabase& database,
+        int currentVersion,
+        int targetVersion) {
+    QString path = database.databaseName();
+    if (path.isEmpty() || path.contains(QStringLiteral(":memory:"))) {
+        return;
+    }
+    if (path.startsWith(QStringLiteral("file://"))) {
+        path = QUrl(path).toLocalFile();
+    }
+    const QFileInfo databaseFile(path);
+    if (!databaseFile.exists() || !databaseFile.isFile()) {
+        return;
+    }
+    const QString backupPath = databaseFile.absolutePath() +
+            QStringLiteral("/mixxxdb.v%1.pre-v%2.sqlite")
+                    .arg(QString::number(currentVersion),
+                            QString::number(targetVersion));
+    if (QFileInfo::exists(backupPath)) {
+        return;
+    }
+    if (QFile::copy(databaseFile.absoluteFilePath(), backupPath)) {
+        kLogger.info() << "Backed up the library database before upgrading from"
+                       << currentVersion << "to" << targetVersion << "at"
+                       << backupPath;
+    } else {
+        kLogger.warning() << "Could not back up the library database before"
+                          << "upgrading from" << currentVersion << "to"
+                          << targetVersion;
+    }
+}
+
+} // namespace
+
+void MixxxDb::applyPendingRestore(const QString& settingsPath) {
+    const QDir dir(settingsPath);
+    const QString pending = dir.filePath(QStringLiteral("mixxxdb.sqlite.restore"));
+    if (!QFileInfo::exists(pending)) {
+        return;
+    }
+    const QString database = dir.filePath(QStringLiteral("mixxxdb.sqlite"));
+    if (QFileInfo::exists(database)) {
+        const QString backup = database + QStringLiteral(".before-restore-") +
+                QDateTime::currentDateTime().toString(QStringLiteral("yyyyMMdd-HHmmss"));
+        if (!QFile::rename(database, backup)) {
+            kLogger.warning() << "Could not set aside the current library before restore";
+            return;
+        }
+    }
+    QFile::remove(database + QStringLiteral("-wal"));
+    QFile::remove(database + QStringLiteral("-shm"));
+    if (QFile::rename(pending, database)) {
+        kLogger.info() << "Applied the pending library restore";
+    } else {
+        kLogger.warning() << "Could not apply the pending library restore";
+    }
+}
+
 bool MixxxDb::initDatabaseSchema(
         const QSqlDatabase& database,
         int schemaVersion,
         const QString& schemaFile) {
+    const int currentVersion = SchemaManager(database).readCurrentVersion();
+    if (currentVersion > 0 && currentVersion < schemaVersion) {
+        backupBeforeSchemaUpgrade(database, currentVersion, schemaVersion);
+    }
+
     QString okToExit = tr("Click OK to exit.");
     QString upgradeFailed = tr("Cannot upgrade database schema");
     QString upgradeToVersionFailed =

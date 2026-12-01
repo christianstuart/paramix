@@ -8,6 +8,7 @@
 #include <QMessageBox>
 #include <QPushButton>
 #include <QStandardPaths>
+#include <QStorageInfo>
 #include <djinterop/djinterop.hpp>
 
 #include "library/export/engineprimeexportrequest.h"
@@ -88,6 +89,22 @@ DlgLibraryExport::DlgLibraryExport(
     m_pPlaylistsList = make_parented<QListWidget>(this);
     m_pPlaylistsList->setSelectionMode(QListWidget::ExtendedSelection);
 
+    // Removable volumes, when the platform exposes them, so a USB stick can
+    // be picked without hunting through the directory dialog.
+    m_pDeviceCombo = make_parented<QComboBox>(this);
+    connect(m_pDeviceCombo,
+            &QComboBox::activated,
+            this,
+            [this](int index) {
+                const QString root = m_pDeviceCombo->itemData(index).toString();
+                if (!root.isEmpty()) {
+                    m_pExportDirectoryTextField->setText(root);
+                    if (selectedTarget() == LibraryExportTarget::Rekordbox) {
+                        checkRekordboxDestination();
+                    }
+                }
+            });
+
     // Read-only text fields showing key directories for export.
     m_pExportDirectoryTextField = make_parented<QLineEdit>(this);
     m_pExportDirectoryTextField->setReadOnly(true);
@@ -149,6 +166,7 @@ DlgLibraryExport::DlgLibraryExport(
 
     auto pFormLayout = std::make_unique<QFormLayout>();
     pFormLayout->addRow(tr("Target"), m_pTargetCombo);
+    pFormLayout->addRow(tr("Removable device"), m_pDeviceCombo);
     pFormLayout->addRow(tr("Export directory"), pExportDirLayout.release());
     pFormLayout->addRow(tr("Database version"), m_pVersionCombo);
     pFormLayout->addRow(m_pExistingDatabaseLabel);
@@ -196,6 +214,7 @@ DlgLibraryExport::DlgLibraryExport(
 
     setLayout(pLayout);
     updateTargetUi();
+    refreshDevices();
 
     show();
     raise();
@@ -206,12 +225,56 @@ void DlgLibraryExport::refresh() {
     // Refresh the list of crates and playlists.
     populateCrates(m_pCratesList, *m_pTrackCollectionManager->internalCollection());
     populatePlaylists(m_pPlaylistsList, *m_pTrackCollectionManager->internalCollection());
+    refreshDevices();
 
     if (selectedTarget() == LibraryExportTarget::Rekordbox) {
         checkRekordboxDestination();
     } else {
         // Check whether a database already exists in the specified directory.
         checkExistingDatabase();
+    }
+}
+
+void DlgLibraryExport::refreshDevices() {
+    if (!m_pDeviceCombo) {
+        return;
+    }
+    const QString current = m_pExportDirectoryTextField
+            ? m_pExportDirectoryTextField->text()
+            : QString();
+    m_pDeviceCombo->clear();
+    m_pDeviceCombo->addItem(tr("Choose a device..."), QString());
+    const auto volumes = QStorageInfo::mountedVolumes();
+    for (const QStorageInfo& storage : volumes) {
+        if (!storage.isValid() || !storage.isReady() || storage.isReadOnly()) {
+            continue;
+        }
+        const QString root = storage.rootPath();
+        if (root.isEmpty() || root == QDir::rootPath()) {
+            continue;
+        }
+        bool removable = root.startsWith(QStringLiteral("/Volumes/")) ||
+                root.startsWith(QStringLiteral("/media/")) ||
+                root.startsWith(QStringLiteral("/run/media/")) ||
+                root.startsWith(QStringLiteral("/mnt/"));
+#ifdef Q_OS_WIN
+        removable = removable || (root.size() >= 2 && root.at(1) == QLatin1Char(':') &&
+                                         root.at(0).toUpper() != QLatin1Char('C'));
+#endif
+        if (!removable) {
+            continue;
+        }
+        QString name = storage.displayName();
+        if (name.isEmpty()) {
+            name = root;
+        }
+        m_pDeviceCombo->addItem(QStringLiteral("%1 (%2)").arg(name, root), root);
+    }
+    if (!current.isEmpty()) {
+        const int index = m_pDeviceCombo->findData(current);
+        if (index >= 0) {
+            m_pDeviceCombo->setCurrentIndex(index);
+        }
     }
 }
 
@@ -306,18 +369,24 @@ void DlgLibraryExport::exportRequested() {
     if (selectedTarget() == LibraryExportTarget::Rekordbox) {
 #ifdef __REKORDBOX__
         const QDir deviceRoot{m_pExportDirectoryTextField->text()};
-        if (QFileInfo::exists(deviceRoot.filePath(QStringLiteral("PIONEER"))) ||
-                QFileInfo::exists(deviceRoot.filePath(QStringLiteral("Contents")))) {
-            QMessageBox::warning(this,
+        const bool existingExport =
+                QFileInfo::exists(deviceRoot.filePath(QStringLiteral("PIONEER"))) ||
+                QFileInfo::exists(deviceRoot.filePath(QStringLiteral("Contents")));
+        if (existingExport) {
+            const auto answer = QMessageBox::question(this,
                     tr("Existing rekordbox Export"),
-                    tr("The chosen directory already contains PIONEER or Contents. "
-                       "Choose an empty device or erase the existing rekordbox export."),
-                    QMessageBox::Ok,
-                    QMessageBox::Ok);
-            return;
+                    tr("The chosen directory already contains a rekordbox export. "
+                       "Replace it? The old tree is kept until the new export is "
+                       "complete."),
+                    QMessageBox::Yes | QMessageBox::No,
+                    QMessageBox::No);
+            if (answer != QMessageBox::Yes) {
+                return;
+            }
         }
         auto pRequest = createRekordboxExportRequest(
                 deviceRoot, crateIdsToExport, playlistIdsToExport);
+        pRequest->replaceExisting = existingExport;
         emit startRekordboxExport(pRequest);
         accept();
 #endif

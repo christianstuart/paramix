@@ -97,6 +97,9 @@ class BasePlaylistFeature : public BaseTrackSetFeature {
     struct IdAndLabel {
         int id;
         QString label;
+        int folderId = kInvalidPlaylistId;
+        int position = 0;
+        bool smart = false;
     };
 
     virtual void updateChildModel(const QSet<int>& playlistIds);

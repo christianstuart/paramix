@@ -54,6 +54,30 @@ TEST_F(QmlLibraryTrackListModelTest, ReusesTrackProxyAcrossCells) {
     EXPECT_EQ(pFirst, model.getTrack(0));
 }
 
+TEST_F(QmlLibraryTrackListModelTest, InlineEditWritesThroughTheSourceModel) {
+    const auto pTrack = getOrAddTrackByLocation(
+            getTestDir().filePath(QStringLiteral("fixtures/beatgrid_128bpm.wav")));
+    ASSERT_TRUE(pTrack);
+
+    LibraryTableModel sourceModel(
+            nullptr, trackCollectionManager(), "QmlLibraryTrackListModelTest");
+    sourceModel.select();
+    ASSERT_GT(sourceModel.rowCount(), 0);
+
+    mixxx::qml::QmlLibraryTrackListColumn titleColumn = makeTitleColumn();
+    QList<mixxx::qml::QmlLibraryTrackListColumn*> columns{&titleColumn};
+    mixxx::qml::QmlLibraryTrackListModel model(columns, &sourceModel);
+    ASSERT_GT(model.rowCount(), 0);
+
+    ASSERT_TRUE(model.setCellValue(0, 0, QStringLiteral("Inline edited")));
+    const auto pEditedTrack = model.getTrack(0);
+    ASSERT_TRUE(pEditedTrack);
+    EXPECT_EQ(QStringLiteral("Inline edited"), pEditedTrack->getTitle());
+
+    // A non-editable column is ignored.
+    EXPECT_FALSE(model.setCellValue(0, 99, QStringLiteral("nope")));
+}
+
 TEST_F(QmlLibraryTrackListModelTest, RowRolesDoNotRequireATrackPerCell) {
     const auto pTrack = getOrAddTrackByLocation(
             getTestDir().filePath(QStringLiteral("fixtures/beatgrid_128bpm.wav")));

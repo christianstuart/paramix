@@ -28,6 +28,7 @@
 #include "library/trackcollection.h"
 #include "library/trackcollectionmanager.h"
 #include "library/trackmodel.h"
+#include "library/taglistfeature.h"
 #include "library/trackset/crate/cratefeature.h"
 #include "library/trackset/playlistfeature.h"
 #include "library/trackset/setlogfeature.h"
@@ -103,6 +104,10 @@ Library::Library(
 
     m_pPlaylistFeature = make_parented<PlaylistFeature>(this, UserSettingsPointer(m_pConfig));
     addFeature(m_pPlaylistFeature);
+
+    m_pTagListFeature = make_parented<TagListFeature>(
+            this, UserSettingsPointer(m_pConfig));
+    addFeature(m_pTagListFeature);
 #ifdef __ENGINEPRIME__
     connect(m_pPlaylistFeature,
             &PlaylistFeature::exportAllPlaylists,
@@ -623,6 +628,12 @@ void Library::slotCreateCrate() {
     m_pCrateFeature->slotCreateCrate();
 }
 
+void Library::addTracksToTagList(const QList<TrackId>& trackIds) {
+    if (m_pTagListFeature) {
+        m_pTagListFeature->addTracks(trackIds);
+    }
+}
+
 void Library::onSkinLoadFinished() {
     // Enable the default selection when a new skin is loaded.
     m_pSidebarModel->activateDefaultSelection();
@@ -833,4 +844,8 @@ LibraryTableModel* Library::trackTableModel() const {
     }
 
     return m_pMixxxLibraryFeature->trackTableModel();
+}
+
+TagListFeature* Library::tagListFeature() const {
+    return m_pTagListFeature;
 }

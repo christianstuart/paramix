@@ -844,6 +844,157 @@ void Track::setComment(const QString& s) {
     }
 }
 
+QString Track::getLabel() const {
+    const auto locked = QMutexLocker(&m_qMutex);
+    return m_record.getRekordboxMetadata().getLabel();
+}
+
+void Track::setLabel(const QString& s) {
+    auto locked = QMutexLocker(&m_qMutex);
+    const QString value = s.trimmed();
+    if (compareAndSet(m_record.refRekordboxMetadata().ptrLabel(), value)) {
+        markDirtyAndUnlock(&locked);
+        emit labelChanged(value);
+    }
+}
+
+QString Track::getOriginalArtist() const {
+    const auto locked = QMutexLocker(&m_qMutex);
+    return m_record.getRekordboxMetadata().getOriginalArtist();
+}
+
+void Track::setOriginalArtist(const QString& s) {
+    auto locked = QMutexLocker(&m_qMutex);
+    const QString value = s.trimmed();
+    if (compareAndSet(m_record.refRekordboxMetadata().ptrOriginalArtist(), value)) {
+        markDirtyAndUnlock(&locked);
+        emit originalArtistChanged(value);
+    }
+}
+
+QString Track::getRemixer() const {
+    const auto locked = QMutexLocker(&m_qMutex);
+    return m_record.getRekordboxMetadata().getRemixer();
+}
+
+void Track::setRemixer(const QString& s) {
+    auto locked = QMutexLocker(&m_qMutex);
+    const QString value = s.trimmed();
+    if (compareAndSet(m_record.refRekordboxMetadata().ptrRemixer(), value)) {
+        markDirtyAndUnlock(&locked);
+        emit remixerChanged(value);
+    }
+}
+
+QString Track::getLyricist() const {
+    const auto locked = QMutexLocker(&m_qMutex);
+    return m_record.getRekordboxMetadata().getLyricist();
+}
+
+void Track::setLyricist(const QString& s) {
+    auto locked = QMutexLocker(&m_qMutex);
+    const QString value = s.trimmed();
+    if (compareAndSet(m_record.refRekordboxMetadata().ptrLyricist(), value)) {
+        markDirtyAndUnlock(&locked);
+        emit lyricistChanged(value);
+    }
+}
+
+QString Track::getMixName() const {
+    const auto locked = QMutexLocker(&m_qMutex);
+    return m_record.getRekordboxMetadata().getMixName();
+}
+
+void Track::setMixName(const QString& s) {
+    auto locked = QMutexLocker(&m_qMutex);
+    const QString value = s.trimmed();
+    if (compareAndSet(m_record.refRekordboxMetadata().ptrMixName(), value)) {
+        markDirtyAndUnlock(&locked);
+        emit mixNameChanged(value);
+    }
+}
+
+QString Track::getDiscNumber() const {
+    const auto locked = QMutexLocker(&m_qMutex);
+    return m_record.getRekordboxMetadata().getDiscNumber();
+}
+
+void Track::setDiscNumber(const QString& s) {
+    auto locked = QMutexLocker(&m_qMutex);
+    const QString value = s.trimmed();
+    if (compareAndSet(m_record.refRekordboxMetadata().ptrDiscNumber(), value)) {
+        markDirtyAndUnlock(&locked);
+        emit discNumberChanged(value);
+    }
+}
+
+QString Track::getReleaseDate() const {
+    const auto locked = QMutexLocker(&m_qMutex);
+    return m_record.getRekordboxMetadata().getReleaseDate();
+}
+
+void Track::setReleaseDate(const QString& s) {
+    auto locked = QMutexLocker(&m_qMutex);
+    const QString value = s.trimmed();
+    if (compareAndSet(m_record.refRekordboxMetadata().ptrReleaseDate(), value)) {
+        markDirtyAndUnlock(&locked);
+        emit releaseDateChanged(value);
+    }
+}
+
+QString Track::getMessage() const {
+    const auto locked = QMutexLocker(&m_qMutex);
+    return m_record.getRekordboxMetadata().getMessage();
+}
+
+void Track::setMessage(const QString& s) {
+    auto locked = QMutexLocker(&m_qMutex);
+    const QString value = s.trimmed();
+    if (compareAndSet(m_record.refRekordboxMetadata().ptrMessage(), value)) {
+        markDirtyAndUnlock(&locked);
+        emit messageChanged(value);
+    }
+}
+
+bool Track::getPublish() const {
+    const auto locked = QMutexLocker(&m_qMutex);
+    return m_record.getRekordboxMetadata().getPublish();
+}
+
+void Track::setPublish(bool publish) {
+    auto locked = QMutexLocker(&m_qMutex);
+    if (compareAndSet(m_record.refRekordboxMetadata().ptrPublish(), publish)) {
+        markDirtyAndUnlock(&locked);
+        emit publishChanged(publish);
+    }
+}
+
+bool Track::getHotcueAutoload() const {
+    const auto locked = QMutexLocker(&m_qMutex);
+    return m_record.getRekordboxMetadata().getHotcueAutoload();
+}
+
+void Track::setHotcueAutoload(bool autoload) {
+    auto locked = QMutexLocker(&m_qMutex);
+    if (compareAndSet(m_record.refRekordboxMetadata().ptrHotcueAutoload(), autoload)) {
+        markDirtyAndUnlock(&locked);
+        emit hotcueAutoloadChanged(autoload);
+    }
+}
+
+QDateTime Track::getFileCreated() const {
+    const auto locked = QMutexLocker(&m_qMutex);
+    return m_record.getRekordboxMetadata().getFileCreated();
+}
+
+void Track::setFileCreated(const QDateTime& fileCreated) {
+    auto locked = QMutexLocker(&m_qMutex);
+    if (compareAndSet(m_record.refRekordboxMetadata().ptrFileCreated(), fileCreated)) {
+        markDirtyAndUnlock(&locked);
+        emit fileCreatedChanged(fileCreated);
+    }
+}
+
 QString Track::getType() const {
     const auto locked = QMutexLocker(&m_qMutex);
     return m_record.getFileType();

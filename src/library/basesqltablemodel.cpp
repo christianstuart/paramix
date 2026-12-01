@@ -220,7 +220,6 @@ void BaseSqlTableModel::select() {
     if (sDebug) {
         qDebug() << this << "select() executing:" << queryString;
     }
-
     QSqlQuery query(m_database);
     // This causes a memory savings since QSqlCachedResult (what QtSQLite uses)
     // won't allocate a giant in-memory table that we won't use at all.

@@ -16,6 +16,36 @@ class TreeItem final {
   public:
     static constexpr int kInvalidRow = -1;
 
+    /// What a sidebar node represents. Most features use Generic; the
+    /// playlist tree uses the typed kinds to tell a folder from a playlist
+    /// without guessing from the node's payload.
+    enum class NodeKind {
+        Generic,
+        Playlist,
+        Folder,
+        SmartPlaylist,
+        HistoryGroup,
+        TagList,
+    };
+
+    static QString kindName(NodeKind kind) {
+        switch (kind) {
+        case NodeKind::Playlist:
+            return QStringLiteral("playlist");
+        case NodeKind::Folder:
+            return QStringLiteral("folder");
+        case NodeKind::SmartPlaylist:
+            return QStringLiteral("smartPlaylist");
+        case NodeKind::HistoryGroup:
+            return QStringLiteral("historyGroup");
+        case NodeKind::TagList:
+            return QStringLiteral("tagList");
+        case NodeKind::Generic:
+        default:
+            return QStringLiteral("generic");
+        }
+    }
+
     static std::unique_ptr<TreeItem> newRoot(
             LibraryFeature* pFeature) {
         DEBUG_ASSERT(pFeature);
@@ -93,6 +123,8 @@ class TreeItem final {
     void insertChildren(int row, std::vector<std::unique_ptr<TreeItem>>&& children);
     void removeChildren(int row, int count);
     void insertChild(int row, std::unique_ptr<TreeItem> pChild);
+    /// Removes and returns a child, leaving it detached from the tree.
+    std::unique_ptr<TreeItem> takeChild(int row);
 
     /////////////////////////////////////////////////////////////////////////
     // Payload
@@ -126,6 +158,19 @@ class TreeItem final {
         return m_bold;
     }
 
+    void setKind(NodeKind kind) {
+        m_kind = kind;
+    }
+    NodeKind kind() const {
+        return m_kind;
+    }
+    bool isFolder() const {
+        return m_kind == NodeKind::Folder;
+    }
+    QString kindName() const {
+        return kindName(m_kind);
+    }
+
   private:
     explicit TreeItem(
             LibraryFeature* pFeature,
@@ -147,4 +192,5 @@ class TreeItem final {
     QVariant m_data;
     QIcon m_icon;
     bool m_bold;
+    NodeKind m_kind;
 };

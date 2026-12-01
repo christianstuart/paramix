@@ -14,8 +14,13 @@ Menu {
     id: root
 
     property var nodes: []
+    property var currentModel: null
+    property var currentRows: []
+    property var myTagDialog: null
 
     function popupFor(model, rows) {
+        root.currentModel = model;
+        root.currentRows = rows;
         root.nodes = Mixxx.LibraryTrackMenu.open(model, rows);
         if (root.nodes.length === 0) {
             return;
@@ -62,6 +67,13 @@ Menu {
             item.text = node.text;
             item.nodeShortcut = node.shortcut;
             menu.addItem(item);
+        }
+        if (root.myTagDialog && root.currentRows.length > 0) {
+            menu.addItem(separatorComponent.createObject(menu));
+            const myTagsItem = actionItemComponent.createObject(menu);
+            myTagsItem.nodeKind = "myTags";
+            myTagsItem.text = qsTr("My Tags...");
+            menu.addItem(myTagsItem);
         }
     }
     function createRatingMenu(parentMenu, node) {
@@ -112,6 +124,16 @@ Menu {
         case "check":
             Mixxx.LibraryTrackMenu.toggleCheckItem(item.nodeCheckIndex);
             break;
+        case "myTags": {
+            const ids = [];
+            for (let i = 0; i < root.currentRows.length; ++i) {
+                const id = root.currentModel ? root.currentModel.getTrackId(root.currentRows[i]) : "";
+                if (id.length > 0)
+                    ids.push(id);
+            }
+            root.myTagDialog.openFor(ids);
+            break;
+        }
         default:
             Mixxx.LibraryTrackMenu.invoke(item.nodeIndex);
             break;

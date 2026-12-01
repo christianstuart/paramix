@@ -29,6 +29,7 @@ class PlayerManager;
 class PlaylistFeature;
 class RecordingManager;
 class SidebarModel;
+class TagListFeature;
 class TrackCollectionManager;
 class WSearchLineEdit;
 class WLibrarySidebar;
@@ -80,6 +81,8 @@ class Library : public QObject {
 
     /// Needed for exposing models to QML
     LibraryTableModel* trackTableModel() const;
+
+    TagListFeature* tagListFeature() const;
 
     /// The model backing the legacy sidebar widget.
     /// Used by the QML library to mirror the available library features.
@@ -149,6 +152,7 @@ class Library : public QObject {
     void slotRefreshLibraryModels();
     void slotCreatePlaylist();
     void slotCreateCrate();
+    void addTracksToTagList(const QList<TrackId>& trackIds);
     void slotSearchInCurrentView();
     void slotSearchInAllTracks();
     void onSkinLoadFinished();
@@ -215,6 +219,7 @@ class Library : public QObject {
     parented_ptr<MixxxLibraryFeature> m_pMixxxLibraryFeature;
     parented_ptr<AutoDJFeature> m_pAutoDJFeature;
     parented_ptr<PlaylistFeature> m_pPlaylistFeature;
+    parented_ptr<TagListFeature> m_pTagListFeature;
     parented_ptr<CrateFeature> m_pCrateFeature;
     parented_ptr<BrowseFeature> m_pBrowseFeature;
     parented_ptr<AnalysisFeature> m_pAnalysisFeature;

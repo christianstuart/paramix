@@ -87,6 +87,7 @@ class DlgLibraryExport : public QDialog {
   private:
     void checkExistingDatabase();
     void checkRekordboxDestination();
+    void refreshDevices();
     void updateTargetUi();
 
     UserSettingsPointer m_pConfig;
@@ -97,6 +98,7 @@ class DlgLibraryExport : public QDialog {
     parented_ptr<QRadioButton> m_pCratesAndPlaylistsRadio;
     parented_ptr<QListWidget> m_pCratesList;
     parented_ptr<QListWidget> m_pPlaylistsList;
+    parented_ptr<QComboBox> m_pDeviceCombo;
     parented_ptr<QLineEdit> m_pExportDirectoryTextField;
     parented_ptr<QComboBox> m_pVersionCombo;
     parented_ptr<QLabel> m_pExistingDatabaseLabel;

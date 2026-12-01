@@ -17,6 +17,7 @@
 #include "library/browse/browsefeature.h"
 #include "library/library.h"
 #include "library/playlisttablemodel.h"
+#include "library/taglistfeature.h"
 #include "library/trackmodel.h"
 #include "library/trackset/crate/cratefeature.h"
 #include "library/trackset/playlistfeature.h"
@@ -34,7 +35,8 @@ namespace {
 const QHash<int, QByteArray> kRoleNames = {
         {Qt::DisplayRole, "label"},
         {QmlSidebarModelProxy::IconUrlRole, "icon"},
-        {SidebarModel::DataRole, "data"},
+        {SidebarModel::DataRole, "nodeData"},
+        {SidebarModel::KindRole, "kind"},
 };
 } // namespace
 
@@ -491,10 +493,24 @@ QVariantList QmlSidebarModelProxy::contextMenu(const QModelIndex& index) const {
             appendMenuAction(&nodes,
                     QStringLiteral("createPlaylist"),
                     tr("Create New Playlist"));
+            appendMenuAction(&nodes,
+                    QStringLiteral("createSmartPlaylist"),
+                    tr("Create New Intelligent Playlist"));
+            appendMenuAction(&nodes,
+                    QStringLiteral("createFolder"),
+                    tr("Create New Folder"));
+            appendMenuSeparator(&nodes);
+            appendMenuAction(&nodes,
+                    QStringLiteral("sortFolder"),
+                    tr("Sort Items"));
             appendMenuSeparator(&nodes);
             appendMenuAction(&nodes,
                     QStringLiteral("importPlaylist"),
                     tr("Import Playlist"));
+        } else if (dynamic_cast<TagListFeature*>(pFeature)) {
+            appendMenuAction(&nodes,
+                    QStringLiteral("clearTagList"),
+                    tr("Clear Tag List"));
         } else if (dynamic_cast<CrateFeature*>(pFeature)) {
             appendMenuAction(&nodes,
                     QStringLiteral("createCrate"),
@@ -512,6 +528,32 @@ QVariantList QmlSidebarModelProxy::contextMenu(const QModelIndex& index) const {
                     tr("Rescan Library"));
         }
         return nodes;
+    }
+
+    if (auto* pPlaylistFeature = dynamic_cast<PlaylistFeature*>(pFeature)) {
+        if (pPlaylistFeature->isFolderIndex(index)) {
+            appendMenuAction(&nodes,
+                    QStringLiteral("createPlaylist"),
+                    tr("Create New Playlist"));
+            appendMenuAction(&nodes,
+                    QStringLiteral("createSmartPlaylist"),
+                    tr("Create New Intelligent Playlist"));
+            appendMenuAction(&nodes,
+                    QStringLiteral("createFolder"),
+                    tr("Create New Folder"));
+            appendMenuSeparator(&nodes);
+            appendMenuAction(&nodes,
+                    QStringLiteral("renameFolder"),
+                    tr("Rename Folder"));
+            appendMenuAction(&nodes,
+                    QStringLiteral("deleteFolder"),
+                    tr("Delete Folder"));
+            appendMenuSeparator(&nodes);
+            appendMenuAction(&nodes,
+                    QStringLiteral("sortFolder"),
+                    tr("Sort Items"));
+            return nodes;
+        }
     }
 
     if (auto* pSetlog = dynamic_cast<SetlogFeature*>(pFeature)) {
@@ -532,9 +574,23 @@ QVariantList QmlSidebarModelProxy::contextMenu(const QModelIndex& index) const {
     if (auto* pPlaylist = dynamic_cast<BasePlaylistFeature*>(pFeature)) {
         const bool locked = pPlaylist->isItemLocked(index);
         auto* pSetlog = dynamic_cast<SetlogFeature*>(pFeature);
+        const auto* pItem = static_cast<const TreeItem*>(index.internalPointer());
+        const bool smart = pItem != nullptr &&
+                pItem->kind() == TreeItem::NodeKind::SmartPlaylist;
         // Today's history playlist cannot be removed or locked.
         const bool historyProtected =
                 pSetlog && pSetlog->isCurrentPlaylistIndex(index);
+        if (smart) {
+            appendMenuAction(&nodes,
+                    QStringLiteral("editSmartPlaylist"),
+                    tr("Edit the Intelligent Playlist"));
+            appendMenuSeparator(&nodes);
+        }
+        if (!pSetlog) {
+            appendMenuAction(&nodes,
+                    QStringLiteral("createSmartPlaylist"),
+                    tr("Create New Intelligent Playlist"));
+        }
         appendMenuAction(&nodes,
                 QStringLiteral("rename"),
                 tr("Rename"),
@@ -628,7 +684,25 @@ void QmlSidebarModelProxy::invokeContextMenuActionNow(
             return;
         }
         if (action == QLatin1String("createPlaylist")) {
-            pLibrary->slotCreatePlaylist();
+            if (auto* pPlaylistFeature = dynamic_cast<PlaylistFeature*>(pFeature)) {
+                pPlaylistFeature->createPlaylist(QModelIndex());
+            } else {
+                pLibrary->slotCreatePlaylist();
+            }
+        } else if (action == QLatin1String("createFolder")) {
+            if (auto* pPlaylistFeature = dynamic_cast<PlaylistFeature*>(pFeature)) {
+                pPlaylistFeature->createFolder(QModelIndex());
+            }
+        } else if (action == QLatin1String("createSmartPlaylist")) {
+            emit smartPlaylistEditorRequested(index, true);
+        } else if (action == QLatin1String("sortFolder")) {
+            if (auto* pPlaylistFeature = dynamic_cast<PlaylistFeature*>(pFeature)) {
+                pPlaylistFeature->sortFolder(QModelIndex());
+            }
+        } else if (action == QLatin1String("clearTagList")) {
+            if (auto* pTagList = dynamic_cast<TagListFeature*>(pFeature)) {
+                pTagList->clearList();
+            }
         } else if (action == QLatin1String("createCrate")) {
             pLibrary->slotCreateCrate();
         } else if (action == QLatin1String("importPlaylist")) {
@@ -639,6 +713,25 @@ void QmlSidebarModelProxy::invokeContextMenuActionNow(
             }
         }
         return;
+    }
+
+    if (auto* pPlaylistFeature = dynamic_cast<PlaylistFeature*>(pFeature)) {
+        if (pPlaylistFeature->isFolderIndex(index)) {
+            if (action == QLatin1String("createPlaylist")) {
+                pPlaylistFeature->createPlaylist(index);
+            } else if (action == QLatin1String("createFolder")) {
+                pPlaylistFeature->createFolder(index);
+            } else if (action == QLatin1String("createSmartPlaylist")) {
+                emit smartPlaylistEditorRequested(index, true);
+            } else if (action == QLatin1String("renameFolder")) {
+                pPlaylistFeature->renameFolder(index);
+            } else if (action == QLatin1String("deleteFolder")) {
+                pPlaylistFeature->deleteFolder(index);
+            } else if (action == QLatin1String("sortFolder")) {
+                pPlaylistFeature->sortFolder(index);
+            }
+            return;
+        }
     }
 
     if (auto* pSetlog = dynamic_cast<SetlogFeature*>(pFeature)) {
@@ -661,6 +754,14 @@ void QmlSidebarModelProxy::invokeContextMenuActionNow(
         }
     }
     if (auto* pPlaylist = dynamic_cast<BasePlaylistFeature*>(pFeature)) {
+        if (action == QLatin1String("createSmartPlaylist")) {
+            emit smartPlaylistEditorRequested(index, true);
+            return;
+        }
+        if (action == QLatin1String("editSmartPlaylist")) {
+            emit smartPlaylistEditorRequested(index, false);
+            return;
+        }
         if (action == QLatin1String("rename")) {
             pPlaylist->renameItem(index);
         } else if (action == QLatin1String("duplicate")) {
@@ -705,6 +806,85 @@ void QmlSidebarModelProxy::addFolderToLibrary() {
         // A new directory is only visible after the scanner has run.
         pLibrary->trackCollectionManager()->startLibraryScan();
     }
+}
+
+bool QmlSidebarModelProxy::moveNode(const QString& payload,
+        const QModelIndex& target,
+        const QString& edge) {
+    if (!target.isValid() || target.model() != this || payload.isEmpty()) {
+        return false;
+    }
+    if (target.internalPointer() == this) {
+        // The feature heading is the tree root. Find the PlaylistFeature that
+        // owns it and let it run the move.
+        if (target.row() < 0 || target.row() >= m_sFeatures.size()) {
+            return false;
+        }
+        if (auto* pPlaylistFeature =
+                        dynamic_cast<PlaylistFeature*>(m_sFeatures.at(target.row()))) {
+            // An invalid index tells the feature this is the tree root.
+            return pPlaylistFeature->moveNode(payload, QModelIndex(), edge);
+        }
+        return false;
+    }
+    auto* pItem = static_cast<TreeItem*>(target.internalPointer());
+    if (pItem == nullptr) {
+        return false;
+    }
+    if (auto* pPlaylistFeature = dynamic_cast<PlaylistFeature*>(pItem->feature())) {
+        return pPlaylistFeature->moveNode(payload, target, edge);
+    }
+    return false;
+}
+
+namespace {
+
+PlaylistFeature* playlistFeatureFor(const QList<LibraryFeature*>& features,
+        const SidebarModel* pSidebar,
+        const QModelIndex& index) {
+    if (!index.isValid()) {
+        return nullptr;
+    }
+    if (index.internalPointer() == pSidebar) {
+        if (index.row() < 0 || index.row() >= features.size()) {
+            return nullptr;
+        }
+        return dynamic_cast<PlaylistFeature*>(features.at(index.row()));
+    }
+    auto* pItem = static_cast<TreeItem*>(index.internalPointer());
+    return pItem ? dynamic_cast<PlaylistFeature*>(pItem->feature()) : nullptr;
+}
+
+} // namespace
+
+QVariantMap QmlSidebarModelProxy::smartPlaylistEditorData(
+        const QModelIndex& index, bool creating) const {
+    if (!index.isValid() || index.model() != this) {
+        return QVariantMap();
+    }
+    PlaylistFeature* pPlaylistFeature =
+            playlistFeatureFor(m_sFeatures, this, index);
+    if (pPlaylistFeature == nullptr) {
+        return QVariantMap();
+    }
+    return pPlaylistFeature->smartPlaylistEditorData(index, creating);
+}
+
+bool QmlSidebarModelProxy::saveSmartPlaylist(const QModelIndex& index,
+        bool creating,
+        const QString& name,
+        const QString& logic,
+        const QVariantList& conditions) {
+    if (!index.isValid() || index.model() != this) {
+        return false;
+    }
+    PlaylistFeature* pPlaylistFeature =
+            playlistFeatureFor(m_sFeatures, this, index);
+    if (pPlaylistFeature == nullptr) {
+        return false;
+    }
+    return pPlaylistFeature->saveSmartPlaylist(
+            index, creating, name, logic, conditions);
 }
 
 bool QmlSidebarModelProxy::dropUrls(

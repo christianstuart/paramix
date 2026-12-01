@@ -87,6 +87,50 @@ QmlTrackProxy::QmlTrackProxy(TrackPointer track, QObject* parent)
             this,
             &QmlTrackProxy::commentChanged);
     connect(m_pTrack.get(),
+            &Track::labelChanged,
+            this,
+            &QmlTrackProxy::labelChanged);
+    connect(m_pTrack.get(),
+            &Track::originalArtistChanged,
+            this,
+            &QmlTrackProxy::originalArtistChanged);
+    connect(m_pTrack.get(),
+            &Track::remixerChanged,
+            this,
+            &QmlTrackProxy::remixerChanged);
+    connect(m_pTrack.get(),
+            &Track::lyricistChanged,
+            this,
+            &QmlTrackProxy::lyricistChanged);
+    connect(m_pTrack.get(),
+            &Track::mixNameChanged,
+            this,
+            &QmlTrackProxy::mixNameChanged);
+    connect(m_pTrack.get(),
+            &Track::discNumberChanged,
+            this,
+            &QmlTrackProxy::discNumberChanged);
+    connect(m_pTrack.get(),
+            &Track::releaseDateChanged,
+            this,
+            &QmlTrackProxy::releaseDateChanged);
+    connect(m_pTrack.get(),
+            &Track::messageChanged,
+            this,
+            &QmlTrackProxy::messageChanged);
+    connect(m_pTrack.get(),
+            &Track::publishChanged,
+            this,
+            &QmlTrackProxy::publishChanged);
+    connect(m_pTrack.get(),
+            &Track::hotcueAutoloadChanged,
+            this,
+            &QmlTrackProxy::hotcueAutoloadChanged);
+    connect(m_pTrack.get(),
+            &Track::fileCreatedChanged,
+            this,
+            &QmlTrackProxy::fileCreatedChanged);
+    connect(m_pTrack.get(),
             &Track::keyChanged,
             this,
             &QmlTrackProxy::keyTextChanged);
@@ -179,7 +223,40 @@ PROPERTY_IMPL(QString, year, getYear, setYear)
 PROPERTY_IMPL(QString, trackNumber, getTrackNumber, setTrackNumber)
 PROPERTY_IMPL(QString, trackTotal, getTrackTotal, setTrackTotal)
 PROPERTY_IMPL(QString, comment, getComment, setComment)
+PROPERTY_IMPL(QString, label, getLabel, setLabel)
+PROPERTY_IMPL(QString, originalArtist, getOriginalArtist, setOriginalArtist)
+PROPERTY_IMPL(QString, remixer, getRemixer, setRemixer)
+PROPERTY_IMPL(QString, lyricist, getLyricist, setLyricist)
+PROPERTY_IMPL(QString, mixName, getMixName, setMixName)
+PROPERTY_IMPL(QString, discNumber, getDiscNumber, setDiscNumber)
+PROPERTY_IMPL(QString, releaseDate, getReleaseDate, setReleaseDate)
+PROPERTY_IMPL(QString, message, getMessage, setMessage)
+PROPERTY_IMPL(QDateTime, fileCreated, getFileCreated, setFileCreated)
 PROPERTY_IMPL(QString, keyText, getKeyText, setKeyText)
+
+bool QmlTrackProxy::getPublish() const {
+    const TrackPointer pTrack = m_pTrack;
+    return pTrack != nullptr && pTrack->getPublish();
+}
+
+void QmlTrackProxy::setPublish(bool value) {
+    const TrackPointer pTrack = m_pTrack;
+    if (pTrack != nullptr) {
+        pTrack->setPublish(value);
+    }
+}
+
+bool QmlTrackProxy::getHotcueAutoload() const {
+    const TrackPointer pTrack = m_pTrack;
+    return pTrack == nullptr || pTrack->getHotcueAutoload();
+}
+
+void QmlTrackProxy::setHotcueAutoload(bool value) {
+    const TrackPointer pTrack = m_pTrack;
+    if (pTrack != nullptr) {
+        pTrack->setHotcueAutoload(value);
+    }
+}
 
 QColor QmlTrackProxy::getColor() const {
     if (m_pTrack == nullptr) {

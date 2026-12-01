@@ -1,10 +1,20 @@
 #include "library/trackset/playlistfeature.h"
 
+#include <QInputDialog>
+#include <QLineEdit>
 #include <QMenu>
+#include <QMessageBox>
 #include <QSqlTableModel>
 #include <QtDebug>
+#include <algorithm>
+#include <functional>
+#include <map>
+#include <memory>
+#include <vector>
 
+#include "library/dao/playlistfolderdao.h"
 #include "library/library.h"
+#include "library/smartplaylist/smartplaylistservice.h"
 #include "library/parser.h"
 #include "library/playlisttablemodel.h"
 #include "library/queryutil.h"
@@ -20,6 +30,20 @@
 #include "widget/wlibrarysidebar.h"
 #include "widget/wtracktableview.h"
 
+namespace {
+
+/// Folder ids are stored in the tree as negative payloads so they can never
+/// collide with a playlist id or with kInvalidPlaylistId (-1).
+constexpr int encodeFolderId(int folderId) {
+    return -(folderId + 2);
+}
+
+int decodeFolderId(int payload) {
+    return -payload - 2;
+}
+
+} // namespace
+
 PlaylistFeature::PlaylistFeature(Library* pLibrary, UserSettingsPointer pConfig)
         : BasePlaylistFeature(pLibrary,
                   pConfig,
@@ -32,6 +56,9 @@ PlaylistFeature::PlaylistFeature(Library* pLibrary, UserSettingsPointer pConfig)
     // construct child model
     std::unique_ptr<TreeItem> pRootItem = TreeItem::newRoot(this);
     m_pSidebarModel->setRootItem(std::move(pRootItem));
+    m_pSmartPlaylistService = std::make_unique<SmartPlaylistService>(
+            pLibrary->trackCollectionManager()->internalCollection());
+    m_pSmartPlaylistService->refreshAll();
     constructChildModel(kInvalidPlaylistId);
 
     m_pShufflePlaylistAction = make_parented<QAction>(tr("Shuffle Playlist"), this);
@@ -127,11 +154,16 @@ void PlaylistFeature::onRightClickChild(
 
 bool PlaylistFeature::dropAcceptChild(
         const QModelIndex& index, const QList<QUrl>& urls, QObject* pSource) {
+    if (isFolderIndex(index)) {
+        // A folder has no track list of its own.
+        return false;
+    }
     int playlistId = playlistIdFromIndex(index);
     VERIFY_OR_DEBUG_ASSERT(playlistId != kInvalidPlaylistId) {
         return false;
     }
-    VERIFY_OR_DEBUG_ASSERT(!m_playlistDao.isPlaylistLocked(playlistId)) {
+    if (m_playlistDao.isSmartPlaylist(playlistId) ||
+            m_playlistDao.isPlaylistLocked(playlistId)) {
         return false;
     }
     // If a track is dropped onto a playlist's name, but the track isn't in the
@@ -153,11 +185,15 @@ bool PlaylistFeature::dropAcceptChild(
 }
 
 bool PlaylistFeature::dragMoveAcceptChild(const QModelIndex& index, const QList<QUrl>& urls) {
+    if (isFolderIndex(index)) {
+        return false;
+    }
     int playlistId = playlistIdFromIndex(index);
     if (playlistId == kInvalidPlaylistId) {
         return false;
     }
-    if (m_playlistDao.isPlaylistLocked(playlistId)) {
+    if (m_playlistDao.isPlaylistLocked(playlistId) ||
+            m_playlistDao.isSmartPlaylist(playlistId)) {
         return false;
     }
 
@@ -174,6 +210,9 @@ QList<BasePlaylistFeature::IdAndLabel> PlaylistFeature::createPlaylistLabels() {
             "AS SELECT "
             "  Playlists.id AS id, "
             "  Playlists.name AS name, "
+            "  Playlists.folder_id AS folder_id, "
+            "  Playlists.position AS position, "
+            "  Playlists.smart_rule AS smart_rule, "
             "  LOWER(Playlists.name) AS sort_name, "
             "  COUNT(case library.mixxx_deleted when 0 then 1 else null end) "
             "    AS count, "
@@ -191,7 +230,7 @@ QList<BasePlaylistFeature::IdAndLabel> PlaylistFeature::createPlaylistLabels() {
                                                   PlaylistDAO::PLHT_NOT_HIDDEN));
     queryString.append(
             mixxx::DbConnection::collateLexicographically(
-                    " ORDER BY sort_name"));
+                    " ORDER BY position, sort_name"));
     QSqlQuery query(database);
     if (!query.exec(queryString)) {
         LOG_FAILED_QUERY(query);
@@ -209,6 +248,9 @@ QList<BasePlaylistFeature::IdAndLabel> PlaylistFeature::createPlaylistLabels() {
     int idColumn = record.indexOf("id");
     int countColumn = record.indexOf("count");
     int durationColumn = record.indexOf("durationSeconds");
+    int folderColumn = record.indexOf("folder_id");
+    int positionColumn = record.indexOf("position");
+    int smartColumn = record.indexOf("smart_rule");
 
     for (int row = 0; row < playlistTableModel.rowCount(); ++row) {
         int id =
@@ -230,6 +272,17 @@ QList<BasePlaylistFeature::IdAndLabel> PlaylistFeature::createPlaylistLabels() {
         BasePlaylistFeature::IdAndLabel idAndLabel;
         idAndLabel.id = id;
         idAndLabel.label = createPlaylistLabel(name, count, duration);
+        const QVariant folder = playlistTableModel.data(
+                playlistTableModel.index(row, folderColumn));
+        idAndLabel.folderId = folder.isNull() ? kInvalidPlaylistId : folder.toInt();
+        idAndLabel.position = playlistTableModel
+                                      .data(playlistTableModel.index(row, positionColumn))
+                                      .toInt();
+        idAndLabel.smart = !playlistTableModel
+                                    .data(playlistTableModel.index(row, smartColumn))
+                                    .toString()
+                                    .trimmed()
+                                    .isEmpty();
         playlistLabels.append(idAndLabel);
     }
     return playlistLabels;
@@ -342,37 +395,109 @@ void PlaylistFeature::slotDeleteAllUnlockedPlaylists() {
 /// This method queries the database and does dynamic insertion
 /// @param selectedId entry which should be selected
 QModelIndex PlaylistFeature::constructChildModel(int selectedId) {
-    // qDebug() << "PlaylistFeature::constructChildModel() id:" << selectedId;
-    std::vector<std::unique_ptr<TreeItem>> childrenToAdd;
-    int selectedRow = -1;
+    PlaylistFolderDao& folderDao =
+            m_pLibrary->trackCollectionManager()->internalCollection()->
+                    getPlaylistFolderDAO();
 
-    int row = 0;
-    const QList<IdAndLabel> playlistLabels = createPlaylistLabels();
-    for (const auto& idAndLabel : playlistLabels) {
-        int playlistId = idAndLabel.id;
-        QString playlistLabel = idAndLabel.label;
+    const QList<PlaylistFolder> folders = folderDao.allFolders();
+    const QList<IdAndLabel> playlists = createPlaylistLabels();
 
-        if (selectedId == playlistId) {
-            // save index for selection
-            selectedRow = row;
-        }
-
-        // Create the TreeItem whose parent is the invisible root item
-        auto pItem = std::make_unique<TreeItem>(playlistLabel, playlistId);
-        pItem->setBold(m_playlistIdsOfSelectedTrack.contains(playlistId));
-
-        decorateChild(pItem.get(), playlistId);
-        childrenToAdd.push_back(std::move(pItem));
-
-        ++row;
+    std::map<int, std::vector<const PlaylistFolder*>> foldersByParent;
+    for (const PlaylistFolder& folder : folders) {
+        foldersByParent[folder.parentId].push_back(&folder);
+    }
+    std::map<int, std::vector<const IdAndLabel*>> playlistsByParent;
+    for (const IdAndLabel& playlist : playlists) {
+        playlistsByParent[playlist.folderId].push_back(&playlist);
     }
 
-    // Append all the newly created TreeItems in a dynamic way to the childmodel
+    const QIcon folderIcon(QStringLiteral(":/images/library/ic_library_folder.svg"));
+    const QIcon lockedIcon(QStringLiteral(":/images/library/ic_library_locked.svg"));
+
+    struct ChildRef {
+        int position;
+        bool folder;
+        QString name;
+        const PlaylistFolder* pFolder;
+        const IdAndLabel* pPlaylist;
+    };
+
+    std::function<void(TreeItem*, int)> appendChildren =
+            [&](TreeItem* pParent, int parentId) {
+                std::vector<ChildRef> children;
+                const auto folderIt = foldersByParent.find(parentId);
+                if (folderIt != foldersByParent.end()) {
+                    for (const PlaylistFolder* pFolder : folderIt->second) {
+                        children.push_back(ChildRef{pFolder->position,
+                                true,
+                                pFolder->name,
+                                pFolder,
+                                nullptr});
+                    }
+                }
+                const auto playlistIt = playlistsByParent.find(parentId);
+                if (playlistIt != playlistsByParent.end()) {
+                    for (const IdAndLabel* pPlaylist : playlistIt->second) {
+                        children.push_back(ChildRef{pPlaylist->position,
+                                false,
+                                pPlaylist->label,
+                                nullptr,
+                                pPlaylist});
+                    }
+                }
+                std::sort(children.begin(),
+                        children.end(),
+                        [](const ChildRef& a, const ChildRef& b) {
+                            if (a.position != b.position) {
+                                return a.position < b.position;
+                            }
+                            const int byName = QString::compare(
+                                    a.name, b.name, Qt::CaseInsensitive);
+                            if (byName != 0) {
+                                return byName < 0;
+                            }
+                            return !a.folder && b.folder;
+                        });
+
+                for (const ChildRef& child : children) {
+                    if (child.folder) {
+                        const PlaylistFolder* pFolder = child.pFolder;
+                        auto pItem = std::make_unique<TreeItem>(
+                                pFolder->name, encodeFolderId(pFolder->id));
+                        pItem->setKind(TreeItem::NodeKind::Folder);
+                        pItem->setIcon(pFolder->locked ? lockedIcon : folderIcon);
+                        TreeItem* pFolderItem = pItem.get();
+                        pParent->insertChild(pParent->childRows(), std::move(pItem));
+                        appendChildren(pFolderItem, pFolder->id);
+                    } else {
+                        const IdAndLabel* pPlaylist = child.pPlaylist;
+                        auto pItem = std::make_unique<TreeItem>(
+                                pPlaylist->label, pPlaylist->id);
+                        pItem->setKind(pPlaylist->smart
+                                        ? TreeItem::NodeKind::SmartPlaylist
+                                        : TreeItem::NodeKind::Playlist);
+                        pItem->setBold(m_playlistIdsOfSelectedTrack.contains(
+                                pPlaylist->id));
+                        decorateChild(pItem.get(), pPlaylist->id);
+                        pParent->insertChild(pParent->childRows(), std::move(pItem));
+                    }
+                }
+            };
+
+    auto pTemporaryRoot = TreeItem::newRoot(this);
+    appendChildren(pTemporaryRoot.get(), kInvalidPlaylistId);
+
+    std::vector<std::unique_ptr<TreeItem>> childrenToAdd;
+    childrenToAdd.reserve(static_cast<size_t>(pTemporaryRoot->childRows()));
+    while (pTemporaryRoot->hasChildren()) {
+        childrenToAdd.push_back(pTemporaryRoot->takeChild(0));
+    }
     m_pSidebarModel->insertTreeItemRows(std::move(childrenToAdd), 0);
-    if (selectedRow == -1) {
+
+    if (selectedId == kInvalidPlaylistId) {
         return QModelIndex();
     }
-    return m_pSidebarModel->index(selectedRow, 0);
+    return indexFromPlaylistId(selectedId);
 }
 
 void PlaylistFeature::decorateChild(TreeItem* item, int playlistId) {
@@ -382,6 +507,739 @@ void PlaylistFeature::decorateChild(TreeItem* item, int playlistId) {
     } else {
         item->setIcon(QIcon());
     }
+}
+
+void PlaylistFeature::activateChild(const QModelIndex& index) {
+    if (isFolderIndex(index)) {
+        // A folder has no track list. Expanding is the view's job.
+        return;
+    }
+    const auto* pItem = static_cast<const TreeItem*>(index.internalPointer());
+    const int playlistId = playlistIdFromIndex(index);
+    if (pItem != nullptr &&
+            pItem->kind() == TreeItem::NodeKind::SmartPlaylist) {
+        activateSmartPlaylist(playlistId, index);
+        return;
+    }
+    m_pPlaylistTableModel->setSmartPlaylist(false);
+    BasePlaylistFeature::activateChild(index);
+}
+
+void PlaylistFeature::activatePlaylist(int playlistId) {
+    if (m_playlistDao.isSmartPlaylist(playlistId)) {
+        const QModelIndex index = indexFromPlaylistId(playlistId);
+        activateSmartPlaylist(playlistId, index);
+        return;
+    }
+    m_pPlaylistTableModel->setSmartPlaylist(false);
+    BasePlaylistFeature::activatePlaylist(playlistId);
+}
+
+void PlaylistFeature::activateSmartPlaylist(int playlistId,
+        const QModelIndex& index) {
+    if (playlistId == kInvalidPlaylistId || !m_pSmartPlaylistService) {
+        return;
+    }
+    m_pSmartPlaylistService->refresh(playlistId);
+    m_pPlaylistTableModel->setSmartPlaylist(true);
+    m_lastClickedIndex = index;
+    m_lastRightClickedIndex = QModelIndex();
+    emit saveModelState();
+    if (m_pPlaylistTableModel->getPlaylist() == playlistId) {
+        m_pPlaylistTableModel->select();
+    } else {
+        m_pPlaylistTableModel->selectPlaylist(playlistId);
+    }
+    emit showTrackModel(m_pPlaylistTableModel);
+    emit enableCoverArtDisplay(true);
+    if (index.isValid()) {
+        emit featureSelect(this, index);
+    }
+}
+
+SmartPlaylistService* PlaylistFeature::smartPlaylistService() const {
+    return m_pSmartPlaylistService.get();
+}
+
+bool PlaylistFeature::isFolderIndex(const QModelIndex& index) const {
+    if (!index.isValid() || !index.parent().isValid()) {
+        // A feature heading is not a TreeItem in this feature's model.
+        return false;
+    }
+    const auto* pItem = static_cast<const TreeItem*>(index.internalPointer());
+    return pItem != nullptr && pItem->kind() == TreeItem::NodeKind::Folder;
+}
+
+int PlaylistFeature::folderIdFromIndex(const QModelIndex& index) const {
+    if (!isFolderIndex(index)) {
+        return kInvalidPlaylistId;
+    }
+    const auto* pItem = static_cast<const TreeItem*>(index.internalPointer());
+    return decodeFolderId(pItem->getData().toInt());
+}
+
+QModelIndex PlaylistFeature::indexFromFolderId(int folderId) const {
+    const QModelIndexList results = m_pSidebarModel->match(
+            m_pSidebarModel->getRootIndex(),
+            TreeItemModel::kDataRole,
+            QVariant(encodeFolderId(folderId)),
+            1,
+            Qt::MatchWrap | Qt::MatchExactly | Qt::MatchRecursive);
+    return results.isEmpty() ? QModelIndex() : results.front();
+}
+
+int PlaylistFeature::parentFolderForIndex(const QModelIndex& index) const {
+    if (!index.isValid() || !index.parent().isValid()) {
+        return kInvalidPlaylistId;
+    }
+    if (isFolderIndex(index)) {
+        return folderIdFromIndex(index);
+    }
+    const int playlistId = playlistIdFromIndex(index);
+    if (playlistId != kInvalidPlaylistId) {
+        return m_playlistDao.getFolderId(playlistId);
+    }
+    return kInvalidPlaylistId;
+}
+
+bool PlaylistFeature::validateSiblingName(const QString& name,
+        int folderId,
+        int exceptPlaylistId) const {
+    if (name.trimmed().isEmpty()) {
+        return false;
+    }
+    const int existing = m_playlistDao.getPlaylistIdFromName(name, folderId);
+    if (existing != kInvalidPlaylistId && existing != exceptPlaylistId) {
+        return false;
+    }
+    // A playlist and a folder may not share a name among siblings either.
+    PlaylistFolderDao& folderDao =
+            m_pLibrary->trackCollectionManager()->internalCollection()->
+                    getPlaylistFolderDAO();
+    for (const PlaylistFolder& folder : folderDao.foldersInParent(folderId)) {
+        if (QString::compare(folder.name, name, Qt::CaseInsensitive) == 0) {
+            return false;
+        }
+    }
+    return true;
+}
+
+bool PlaylistFeature::validateSiblingFolderName(const QString& name,
+        int parentId,
+        int exceptFolderId) const {
+    if (name.trimmed().isEmpty()) {
+        return false;
+    }
+    PlaylistFolderDao& folderDao =
+            m_pLibrary->trackCollectionManager()->internalCollection()->
+                    getPlaylistFolderDAO();
+    for (const PlaylistFolder& folder : folderDao.foldersInParent(parentId)) {
+        if (folder.id != exceptFolderId &&
+                QString::compare(folder.name, name, Qt::CaseInsensitive) == 0) {
+            return false;
+        }
+    }
+    const int existing = m_playlistDao.getPlaylistIdFromName(name, parentId);
+    return existing == kInvalidPlaylistId;
+}
+
+QString PlaylistFeature::uniqueSiblingName(const QString& base, int folderId) const {
+    if (validateSiblingName(base, folderId)) {
+        return base;
+    }
+    for (int i = 2; i < 1000; ++i) {
+        const QString candidate = QStringLiteral("%1 (%2)").arg(base).arg(i);
+        if (validateSiblingName(candidate, folderId)) {
+            return candidate;
+        }
+    }
+    return base;
+}
+
+void PlaylistFeature::rebuildTree() {
+    int selectedPlaylistId = kInvalidPlaylistId;
+    int selectedFolderId = kInvalidPlaylistId;
+    if (isFolderIndex(m_lastClickedIndex)) {
+        selectedFolderId = folderIdFromIndex(m_lastClickedIndex);
+    } else if (m_lastClickedIndex.isValid()) {
+        selectedPlaylistId = playlistIdFromIndex(m_lastClickedIndex);
+    }
+
+    clearChildModel();
+    constructChildModel(selectedPlaylistId);
+    QModelIndex newIndex;
+    if (selectedFolderId != kInvalidPlaylistId) {
+        newIndex = indexFromFolderId(selectedFolderId);
+    }
+    if (selectedPlaylistId != kInvalidPlaylistId) {
+        newIndex = indexFromPlaylistId(selectedPlaylistId);
+    }
+    if (newIndex.isValid()) {
+        selectAndActivate(newIndex);
+    }
+}
+
+void PlaylistFeature::createFolder(const QModelIndex& parentIndex) {
+    PlaylistFolderDao& folderDao =
+            m_pLibrary->trackCollectionManager()->internalCollection()->
+                    getPlaylistFolderDAO();
+    const int parentId = parentFolderForIndex(parentIndex);
+
+    bool ok = false;
+    const QString name = QInputDialog::getText(nullptr,
+            tr("Create New Folder"),
+            tr("Enter name for new folder:"),
+            QLineEdit::Normal,
+            tr("New Folder"),
+            &ok)
+                                 .trimmed();
+    if (!ok || name.isEmpty()) {
+        return;
+    }
+    if (!validateSiblingFolderName(name, parentId)) {
+        QMessageBox::warning(nullptr,
+                tr("Folder Creation Failed"),
+                tr("A folder or playlist by that name already exists here."));
+        return;
+    }
+    const int folderId = folderDao.createFolder(name, parentId);
+    if (folderId == kInvalidPlaylistId) {
+        return;
+    }
+    m_lastClickedIndex = QModelIndex();
+    rebuildTree();
+    const QModelIndex index = indexFromFolderId(folderId);
+    if (index.isValid()) {
+        m_lastClickedIndex = index;
+        selectAndActivate(index);
+    }
+}
+
+void PlaylistFeature::createPlaylist(const QModelIndex& parentIndex) {
+    const int folderId = parentFolderForIndex(parentIndex);
+
+    bool ok = false;
+    const QString name = QInputDialog::getText(nullptr,
+            tr("Create New Playlist"),
+            tr("Enter name for new playlist:"),
+            QLineEdit::Normal,
+            tr("New Playlist"),
+            &ok)
+                                 .trimmed();
+    if (!ok || name.isEmpty()) {
+        return;
+    }
+    if (!validateSiblingName(name, folderId)) {
+        QMessageBox::warning(nullptr,
+                tr("Playlist Creation Failed"),
+                tr("A folder or playlist by that name already exists here."));
+        return;
+    }
+    const int playlistId =
+            m_playlistDao.createPlaylist(name, PlaylistDAO::PLHT_NOT_HIDDEN, folderId);
+    if (playlistId == kInvalidPlaylistId) {
+        return;
+    }
+    m_lastClickedIndex = QModelIndex();
+    rebuildTree();
+    const QModelIndex index = indexFromPlaylistId(playlistId);
+    if (index.isValid()) {
+        m_lastClickedIndex = index;
+        selectAndActivate(index);
+    }
+}
+
+void PlaylistFeature::renameFolder(const QModelIndex& index) {
+    PlaylistFolderDao& folderDao =
+            m_pLibrary->trackCollectionManager()->internalCollection()->
+                    getPlaylistFolderDAO();
+    const int folderId = folderIdFromIndex(index);
+    if (folderId == kInvalidPlaylistId || folderDao.isFolderLocked(folderId)) {
+        return;
+    }
+    const PlaylistFolder folder = folderDao.folder(folderId);
+    bool ok = false;
+    const QString name = QInputDialog::getText(nullptr,
+            tr("Rename Folder"),
+            tr("Enter new name for folder:"),
+            QLineEdit::Normal,
+            folder.name,
+            &ok)
+                                 .trimmed();
+    if (!ok || name.isEmpty() || name == folder.name) {
+        return;
+    }
+    if (!validateSiblingFolderName(name, folder.parentId, folderId)) {
+        QMessageBox::warning(nullptr,
+                tr("Renaming Folder Failed"),
+                tr("A folder or playlist by that name already exists here."));
+        return;
+    }
+    if (folderDao.renameFolder(folderId, name)) {
+        m_lastClickedIndex = index;
+        rebuildTree();
+    }
+}
+
+void PlaylistFeature::deleteFolder(const QModelIndex& index) {
+    PlaylistFolderDao& folderDao =
+            m_pLibrary->trackCollectionManager()->internalCollection()->
+                    getPlaylistFolderDAO();
+    const int folderId = folderIdFromIndex(index);
+    if (folderId == kInvalidPlaylistId) {
+        return;
+    }
+    const PlaylistFolder folder = folderDao.folder(folderId);
+    if (folder.locked) {
+        return;
+    }
+
+    const QList<int> folderIds = folderDao.descendantFolderIds(folderId);
+    for (const int id : folderIds) {
+        if (folderDao.isFolderLocked(id)) {
+            QMessageBox::warning(nullptr,
+                    tr("Delete Folder"),
+                    tr("A locked folder inside this folder prevents deletion."));
+            return;
+        }
+    }
+
+    QMessageBox::StandardButton answer = QMessageBox::question(nullptr,
+            tr("Delete Folder"),
+            tr("Do you really want to delete the folder <b>%1</b> "
+               "and every playlist inside it?")
+                    .arg(folder.name.toHtmlEscaped()),
+            QMessageBox::Yes | QMessageBox::No,
+            QMessageBox::No);
+    if (answer != QMessageBox::Yes) {
+        return;
+    }
+
+    QStringList playlistIds;
+    for (const int id : folderIds) {
+        for (const int playlistId : m_playlistDao.getPlaylistIdsInFolder(id)) {
+            if (!m_playlistDao.isPlaylistLocked(playlistId)) {
+                playlistIds.append(QString::number(playlistId));
+            }
+        }
+    }
+    if (!playlistIds.isEmpty()) {
+        m_playlistDao.deletePlaylists(playlistIds);
+    }
+
+    // Delete the deepest folders first so no child points at a missing parent.
+    auto depthOf = [&folderDao](int id) {
+        int depth = 0;
+        int parent = folderDao.folderParentId(id);
+        while (parent != kInvalidPlaylistId && depth < 4096) {
+            ++depth;
+            parent = folderDao.folderParentId(parent);
+        }
+        return depth;
+    };
+    QList<int> ordered = folderIds;
+    std::sort(ordered.begin(), ordered.end(), [&](int a, int b) {
+        return depthOf(a) > depthOf(b);
+    });
+    for (const int id : ordered) {
+        folderDao.deleteFolder(id);
+    }
+
+    m_lastClickedIndex = QModelIndex();
+    rebuildTree();
+}
+
+void PlaylistFeature::sortFolder(const QModelIndex& index) {
+    PlaylistFolderDao& folderDao =
+            m_pLibrary->trackCollectionManager()->internalCollection()->
+                    getPlaylistFolderDAO();
+    const bool root = !index.isValid() || index.internalPointer() == this;
+    const int folderId = root ? kInvalidPlaylistId : folderIdFromIndex(index);
+    if (!root && folderId == kInvalidPlaylistId) {
+        return;
+    }
+    if (!root && folderDao.isFolderLocked(folderId)) {
+        return;
+    }
+
+    struct Entry {
+        QString name;
+        int position;
+        bool folder;
+        int id;
+    };
+    QList<Entry> entries;
+    for (const PlaylistFolder& folder : folderDao.foldersInParent(folderId)) {
+        entries.append(Entry{folder.name, folder.position, true, folder.id});
+    }
+    for (const int playlistId : m_playlistDao.getPlaylistIdsInFolder(folderId)) {
+        entries.append(Entry{m_playlistDao.getPlaylistName(playlistId),
+                m_playlistDao.getPlaylistPosition(playlistId),
+                false,
+                playlistId});
+    }
+    std::sort(entries.begin(), entries.end(), [](const Entry& a, const Entry& b) {
+        return QString::localeAwareCompare(a.name, b.name) < 0;
+    });
+    int position = 0;
+    for (const Entry& entry : entries) {
+        if (entry.folder) {
+            folderDao.setFolderPosition(entry.id, position++);
+        } else {
+            m_playlistDao.setPlaylistPosition(entry.id, position++);
+        }
+    }
+    m_lastClickedIndex = index;
+    rebuildTree();
+}
+
+QVariantMap PlaylistFeature::smartPlaylistEditorData(const QModelIndex& index,
+        bool creating) const {
+    QVariantMap data;
+    data.insert(QStringLiteral("creating"), creating);
+
+    if (creating) {
+        data.insert(QStringLiteral("name"), tr("New Intelligent Playlist"));
+        data.insert(QStringLiteral("logic"), QStringLiteral("all"));
+    } else {
+        const int playlistId = playlistIdFromIndex(index);
+        if (playlistId == kInvalidPlaylistId ||
+                !m_playlistDao.isSmartPlaylist(playlistId)) {
+            return QVariantMap();
+        }
+        data.insert(QStringLiteral("playlistId"), playlistId);
+        data.insert(QStringLiteral("name"),
+                m_playlistDao.getPlaylistName(playlistId));
+        bool ok = false;
+        const SmartPlaylistRule rule = SmartPlaylistRule::parse(
+                m_playlistDao.getSmartRule(playlistId), &ok);
+        data.insert(QStringLiteral("logic"),
+                ok && rule.logic == SmartPlaylistRule::Logic::Any
+                        ? QStringLiteral("any")
+                        : QStringLiteral("all"));
+    }
+
+    QVariantList conditions;
+    if (!creating) {
+        const int playlistId = data.value(QStringLiteral("playlistId")).toInt();
+        bool ok = false;
+        const SmartPlaylistRule rule = SmartPlaylistRule::parse(
+                m_playlistDao.getSmartRule(playlistId), &ok);
+        if (ok) {
+            for (const SmartPlaylistCondition& condition : rule.conditions) {
+                QVariantMap row;
+                row.insert(QStringLiteral("property"), condition.property);
+                row.insert(QStringLiteral("op"), condition.op);
+                row.insert(QStringLiteral("left"), condition.left);
+                row.insert(QStringLiteral("right"), condition.right);
+                row.insert(QStringLiteral("unit"), condition.unit);
+                conditions.append(row);
+            }
+        }
+    }
+    if (conditions.isEmpty()) {
+        QVariantMap row;
+        row.insert(QStringLiteral("property"), QStringLiteral("artist"));
+        row.insert(QStringLiteral("op"), QStringLiteral("1"));
+        row.insert(QStringLiteral("left"), QString());
+        row.insert(QStringLiteral("right"), QString());
+        row.insert(QStringLiteral("unit"), QString());
+        conditions.append(row);
+    }
+    data.insert(QStringLiteral("conditions"), conditions);
+    return data;
+}
+
+bool PlaylistFeature::saveSmartPlaylist(const QModelIndex& index,
+        bool creating,
+        const QString& name,
+        const QString& logic,
+        const QVariantList& conditions) {
+    const QString trimmedName = name.trimmed();
+    if (trimmedName.isEmpty()) {
+        return false;
+    }
+
+    int playlistId = kInvalidPlaylistId;
+    if (creating) {
+        const int folderId = parentFolderForIndex(index);
+        if (!validateSiblingName(trimmedName, folderId)) {
+            return false;
+        }
+        playlistId = m_playlistDao.createPlaylist(
+                trimmedName, PlaylistDAO::PLHT_NOT_HIDDEN, folderId);
+        if (playlistId == kInvalidPlaylistId) {
+            return false;
+        }
+    } else {
+        playlistId = playlistIdFromIndex(index);
+        if (playlistId == kInvalidPlaylistId ||
+                !m_playlistDao.isSmartPlaylist(playlistId)) {
+            return false;
+        }
+        const int folderId = m_playlistDao.getFolderId(playlistId);
+        if (!validateSiblingName(trimmedName, folderId, playlistId)) {
+            return false;
+        }
+        if (m_playlistDao.getPlaylistName(playlistId) != trimmedName) {
+            m_playlistDao.renamePlaylist(playlistId, trimmedName);
+        }
+    }
+
+    SmartPlaylistRule rule;
+    rule.logic = logic == QLatin1String("any")
+            ? SmartPlaylistRule::Logic::Any
+            : SmartPlaylistRule::Logic::All;
+    for (const QVariant& value : conditions) {
+        const QVariantMap row = value.toMap();
+        const QString property = row.value(QStringLiteral("property")).toString();
+        const QString op = row.value(QStringLiteral("op")).toString();
+        if (property.isEmpty() || op.isEmpty()) {
+            continue;
+        }
+        SmartPlaylistCondition condition;
+        condition.property = property;
+        condition.op = op;
+        condition.left = row.value(QStringLiteral("left")).toString();
+        condition.right = row.value(QStringLiteral("right")).toString();
+        condition.unit = row.value(QStringLiteral("unit")).toString();
+        if ((op == QLatin1String("6") || op == QLatin1String("7")) &&
+                condition.unit.isEmpty()) {
+            condition.unit = QStringLiteral("day");
+        }
+        rule.conditions.append(condition);
+    }
+
+    if (!m_playlistDao.setSmartRule(playlistId, rule.toXml(playlistId))) {
+        return false;
+    }
+    if (m_pSmartPlaylistService) {
+        m_pSmartPlaylistService->refresh(playlistId);
+    }
+
+    m_lastClickedIndex = QModelIndex();
+    rebuildTree();
+    const QModelIndex newIndex = indexFromPlaylistId(playlistId);
+    if (newIndex.isValid()) {
+        m_lastClickedIndex = newIndex;
+        selectAndActivate(newIndex);
+    }
+    return true;
+}
+
+bool PlaylistFeature::moveNode(const QString& payload,
+        const QModelIndex& target,
+        const QString& edge) {
+    PlaylistFolderDao& folderDao =
+            m_pLibrary->trackCollectionManager()->internalCollection()->
+                    getPlaylistFolderDAO();
+
+    const QStringList sourceParts = payload.split(QLatin1Char(':'));
+    if (sourceParts.size() != 2) {
+        return false;
+    }
+    const bool sourceIsFolder = sourceParts.at(0) == QLatin1String("folder");
+    bool sourceIdOk = false;
+    int sourceId = sourceParts.at(1).toInt(&sourceIdOk);
+    if (sourceIsFolder) {
+        // The QML tree carries folder ids as their negative encoded payload.
+        sourceId = decodeFolderId(sourceId);
+    }
+    if (!sourceIdOk || sourceId == kInvalidPlaylistId) {
+        return false;
+    }
+
+    int targetParentId = kInvalidPlaylistId;
+    bool targetIsFolder = false;
+    int targetSiblingId = kInvalidPlaylistId;
+    bool insertAtEnd = false;
+
+    if (!target.isValid() || target.internalPointer() == this) {
+        // Dropping on the feature heading means the tree root.
+        targetParentId = kInvalidPlaylistId;
+        insertAtEnd = true;
+    } else if (target.isValid()) {
+        const auto* pTarget =
+                static_cast<const TreeItem*>(target.internalPointer());
+        if (pTarget == nullptr) {
+            return false;
+        }
+        if (pTarget->kind() == TreeItem::NodeKind::Folder) {
+            targetIsFolder = true;
+            targetSiblingId = decodeFolderId(pTarget->getData().toInt());
+            if (edge == QLatin1String("into")) {
+                targetParentId = targetSiblingId;
+                insertAtEnd = true;
+            } else {
+                targetParentId = folderDao.folderParentId(targetSiblingId);
+            }
+        } else {
+            targetSiblingId = pTarget->getData().toInt();
+            if (targetSiblingId == kInvalidPlaylistId) {
+                return false;
+            }
+            targetParentId = m_playlistDao.getFolderId(targetSiblingId);
+            if (edge == QLatin1String("into")) {
+                insertAtEnd = true;
+            }
+        }
+    } else {
+        return false;
+    }
+
+    if (sourceIsFolder && targetParentId != kInvalidPlaylistId &&
+            folderDao.isDescendant(targetParentId, sourceId)) {
+        return false;
+    }
+    if (!sourceIsFolder && !targetIsFolder && sourceId == targetSiblingId) {
+        return false;
+    }
+
+    struct Sibling {
+        int position;
+        bool folder;
+        int id;
+        QString name;
+    };
+    const auto siblings = [&](int parentId) {
+        std::vector<Sibling> result;
+        for (const PlaylistFolder& folder : folderDao.foldersInParent(parentId)) {
+            result.push_back(Sibling{folder.position, true, folder.id, folder.name});
+        }
+        for (const int playlistId : m_playlistDao.getPlaylistIdsInFolder(parentId)) {
+            result.push_back(Sibling{m_playlistDao.getPlaylistPosition(playlistId),
+                    false,
+                    playlistId,
+                    m_playlistDao.getPlaylistName(playlistId)});
+        }
+        std::sort(result.begin(), result.end(), [](const Sibling& a, const Sibling& b) {
+            if (a.position != b.position) {
+                return a.position < b.position;
+            }
+            return QString::compare(a.name, b.name, Qt::CaseInsensitive) < 0;
+        });
+        return result;
+    };
+
+    auto ordered = siblings(targetParentId);
+    int insertIndex = static_cast<int>(ordered.size());
+    if (!insertAtEnd) {
+        int targetIndex = -1;
+        int sourceIndex = -1;
+        for (size_t i = 0; i < ordered.size(); ++i) {
+            const Sibling& sibling = ordered[i];
+            if (sibling.folder == targetIsFolder &&
+                    sibling.id == targetSiblingId) {
+                targetIndex = static_cast<int>(i);
+            }
+            if (sibling.folder == sourceIsFolder && sibling.id == sourceId) {
+                sourceIndex = static_cast<int>(i);
+            }
+        }
+        if (targetIndex < 0) {
+            return false;
+        }
+        insertIndex = edge == QLatin1String("below") ? targetIndex + 1 : targetIndex;
+        if (sourceIndex >= 0 && sourceIndex < insertIndex) {
+            --insertIndex;
+        }
+    }
+
+    const int oldParentId = sourceIsFolder
+            ? folderDao.folderParentId(sourceId)
+            : m_playlistDao.getFolderId(sourceId);
+
+    const bool changed = sourceIsFolder
+            ? folderDao.setFolderParent(sourceId, targetParentId)
+            : m_playlistDao.setFolderId(sourceId, targetParentId);
+    if (!changed) {
+        return false;
+    }
+
+    // Renumber the old parent without the moved node.
+    if (oldParentId != targetParentId) {
+        int position = 0;
+        for (const Sibling& sibling : siblings(oldParentId)) {
+            if (sibling.folder) {
+                folderDao.setFolderPosition(sibling.id, position++);
+            } else {
+                m_playlistDao.setPlaylistPosition(sibling.id, position++);
+            }
+        }
+    }
+
+    // Put the moved node at the requested place in the target parent.
+    auto targetOrder = siblings(targetParentId);
+    targetOrder.erase(std::remove_if(targetOrder.begin(),
+                              targetOrder.end(),
+                              [&](const Sibling& sibling) {
+                                  return sibling.folder == sourceIsFolder &&
+                                          sibling.id == sourceId;
+                              }),
+            targetOrder.end());
+    if (insertAtEnd || insertIndex > static_cast<int>(targetOrder.size())) {
+        insertIndex = static_cast<int>(targetOrder.size());
+    }
+    insertIndex = std::max(0, insertIndex);
+    targetOrder.insert(targetOrder.begin() + insertIndex,
+            Sibling{0,
+                    sourceIsFolder,
+                    sourceId,
+                    sourceIsFolder ? folderDao.folderName(sourceId)
+                                   : m_playlistDao.getPlaylistName(sourceId)});
+    for (size_t i = 0; i < targetOrder.size(); ++i) {
+        const Sibling& sibling = targetOrder[i];
+        if (sibling.folder) {
+            folderDao.setFolderPosition(sibling.id, static_cast<int>(i));
+        } else {
+            m_playlistDao.setPlaylistPosition(sibling.id, static_cast<int>(i));
+        }
+    }
+
+    m_lastClickedIndex = QModelIndex();
+    rebuildTree();
+    const QModelIndex movedIndex = sourceIsFolder
+            ? indexFromFolderId(sourceId)
+            : indexFromPlaylistId(sourceId);
+    if (movedIndex.isValid()) {
+        m_lastClickedIndex = movedIndex;
+        selectAndActivate(movedIndex);
+    }
+    return true;
+}
+
+void PlaylistFeature::updateChildModel(const QSet<int>& playlistIds) {
+    if (playlistIds.isEmpty()) {
+        return;
+    }
+    QHash<int, QString> labels;
+    for (const IdAndLabel& idAndLabel : createPlaylistLabels()) {
+        labels.insert(idAndLabel.id, idAndLabel.label);
+    }
+
+    std::function<void(TreeItem*)> walk = [&](TreeItem* pItem) {
+        if (pItem == nullptr) {
+            return;
+        }
+        if (pItem->kind() == TreeItem::NodeKind::Playlist ||
+                pItem->kind() == TreeItem::NodeKind::SmartPlaylist) {
+            bool ok = false;
+            const int playlistId = pItem->getData().toInt(&ok);
+            if (ok && playlistIds.contains(playlistId)) {
+                const auto it = labels.constFind(playlistId);
+                if (it != labels.constEnd()) {
+                    pItem->setLabel(it.value());
+                }
+                pItem->setBold(m_playlistIdsOfSelectedTrack.contains(playlistId));
+                decorateChild(pItem, playlistId);
+            }
+        }
+        for (TreeItem* pChild : pItem->children()) {
+            walk(pChild);
+        }
+    };
+    walk(m_pSidebarModel->getRootItem());
+    m_pSidebarModel->triggerRepaint();
 }
 
 void PlaylistFeature::slotPlaylistTableChanged(int playlistId) {

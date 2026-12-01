@@ -1466,7 +1466,9 @@ add_library(
   src/library/dao/cuedao.cpp
   src/library/dao/directorydao.cpp
   src/library/dao/libraryhashdao.cpp
+  src/library/dao/mytagdao.cpp
   src/library/dao/playlistdao.cpp
+  src/library/dao/playlistfolderdao.cpp
   src/library/dao/settingsdao.cpp
   src/library/dao/stemqueuedao.cpp
   src/library/dao/stemsetdao.cpp
@@ -1496,9 +1498,12 @@ add_library(
   src/library/itunes/itunesxmlimporter.cpp
   src/library/library_prefs.cpp
   src/library/library.cpp
+  src/library/librarybackupmanager.cpp
   src/library/librarycontrol.cpp
   src/library/libraryfeature.cpp
+  src/library/libraryprofiles.cpp
   src/library/librarytablemodel.cpp
+  src/library/libraryrelocator.cpp
   src/library/missing_hidden/dlghidden.cpp
   src/library/missing_hidden/dlghidden.ui
   src/library/missing_hidden/dlgmissing.cpp
@@ -1506,6 +1511,7 @@ add_library(
   src/library/missing_hidden/hiddentablemodel.cpp
   src/library/missing_hidden/missingtablemodel.cpp
   src/library/mixxxlibraryfeature.cpp
+  src/library/mytagcomments.cpp
   src/library/overviewcache.cpp
   src/library/parser.cpp
   src/library/parsercsv.cpp
@@ -1553,6 +1559,9 @@ add_library(
   src/library/trackset/crate/cratefeaturehelper.cpp
   src/library/trackset/crate/cratestorage.cpp
   src/library/trackset/crate/cratetablemodel.cpp
+  src/library/smartplaylist/smartplaylistrule.cpp
+  src/library/smartplaylist/smartplaylistservice.cpp
+  src/library/taglistfeature.cpp
   src/library/trackset/playlistfeature.cpp
   src/library/trackset/setlogfeature.cpp
   src/library/trackset/tracksettablemodel.cpp
@@ -1693,6 +1702,7 @@ add_library(
   src/track/keys.cpp
   src/track/keyutils.cpp
   src/track/playcounter.cpp
+  src/track/rekordboxtrackmetadata.cpp
   src/track/replaygain.cpp
   src/track/serato/beatgrid.cpp
   src/track/serato/beatsimporter.cpp
@@ -3052,6 +3062,9 @@ if(BUILD_TESTING)
     src/test/keyutilstest.cpp
     src/test/lcstest.cpp
     src/test/learningutilstest.cpp
+    src/test/librarybackuptest.cpp
+    src/test/libraryprofiletest.cpp
+    src/test/libraryrelocatortest.cpp
     src/test/libraryscannertest.cpp
     src/test/librarytest.cpp
     src/test/looping_control_test.cpp
@@ -3065,10 +3078,14 @@ if(BUILD_TESTING)
     src/test/mixxxtest.cpp
     src/test/mock_networkaccessmanager.cpp
     src/test/musicbrainzrecordingstasktest.cpp
+    src/test/mytagtest.cpp
+    src/test/mytagcommentstest.cpp
     src/test/performancetimer_test.cpp
     src/test/playcountertest.cpp
     src/test/playermanagertest.cpp
     src/test/playlisttest.cpp
+    src/test/playlistfoldertest.cpp
+    src/test/smartplaylisttest.cpp
     src/test/portmidicontroller_test.cpp
     src/test/portmidienumeratortest.cpp
     src/test/preferencessearchtest.cpp
@@ -3078,8 +3095,11 @@ if(BUILD_TESTING)
     src/test/rekordboxexportanlztest.cpp
     src/test/rekordboxexportjobintegrationtest.cpp
     src/test/rekordboxexportjobtest.cpp
+    src/test/rekordboxexportmanifesttest.cpp
     src/test/rekordboxexportpdbtest.cpp
     src/test/rekordboxexportuitest.cpp
+    src/test/rekordboxmetadatatest.cpp
+    src/test/rekordboxxmltest.cpp
     src/test/replaygaintest.cpp
     src/test/rescalertest.cpp
     src/test/rgbcolor_test.cpp
@@ -3614,8 +3634,12 @@ target_sources(
   mixxx-lib
   PRIVATE
     src/library/export/rekordbox/rekordboxanlzwriter.cpp
+    src/library/export/rekordbox/rekordboxdeviceejector.cpp
     src/library/export/rekordbox/rekordboxexportjob.cpp
+    src/library/export/rekordbox/rekordboxexportmanifest.cpp
     src/library/export/rekordbox/rekordboxpdbwriter.cpp
+    src/library/export/rekordbox/rekordboxxmlexporter.cpp
+    src/library/export/rekordbox/rekordboxxmlimporter.cpp
 )
 if(REKORDBOX_EXPORT AND ENGINEPRIME)
   target_compile_definitions(mixxx-lib PUBLIC __REKORDBOX__)
@@ -4189,6 +4213,7 @@ if(QML)
       src/qml/qmllibraryproxy.cpp
       src/qml/qmllibrarysourcetree.cpp
       src/qml/qmllibrarytracklistmodel.cpp
+      src/qml/qmlmytagproxy.cpp
       src/qml/qmlmixxxcontrollerscreen.cpp
       src/qml/qmlplayermanagerproxy.cpp
       src/qml/qmlplayerproxy.cpp

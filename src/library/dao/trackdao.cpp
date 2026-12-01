@@ -485,6 +485,17 @@ void TrackDAO::addTracksPrepare() {
             "coverart_color,"
             "coverart_digest,"
             "coverart_hash,"
+            "label,"
+            "original_artist,"
+            "remixer,"
+            "lyricist,"
+            "mix_name,"
+            "disc_number,"
+            "release_date,"
+            "message,"
+            "publish,"
+            "hotcue_autoload,"
+            "file_created,"
             "datetime_added"
             ") VALUES ("
             ":artist,"
@@ -534,6 +545,17 @@ void TrackDAO::addTracksPrepare() {
             ":coverart_color,"
             ":coverart_digest,"
             ":coverart_hash,"
+            ":label,"
+            ":original_artist,"
+            ":remixer,"
+            ":lyricist,"
+            ":mix_name,"
+            ":disc_number,"
+            ":release_date,"
+            ":message,"
+            ":publish,"
+            ":hotcue_autoload,"
+            ":file_created,"
             ":datetime_added"
             ")");
 
@@ -651,6 +673,26 @@ void bindTrackLibraryValues(
     pTrackLibraryQuery->bindValue(":coverart_color", mixxx::RgbColor::toQVariant(coverInfo.color));
     pTrackLibraryQuery->bindValue(":coverart_digest", coverInfo.imageDigest());
     pTrackLibraryQuery->bindValue(":coverart_hash", coverInfo.legacyHash());
+
+    const mixxx::RekordboxTrackMetadata& rekordboxMetadata =
+            track.getRekordboxMetadata();
+    pTrackLibraryQuery->bindValue(":label", rekordboxMetadata.getLabel());
+    pTrackLibraryQuery->bindValue(":original_artist",
+            rekordboxMetadata.getOriginalArtist());
+    pTrackLibraryQuery->bindValue(":remixer", rekordboxMetadata.getRemixer());
+    pTrackLibraryQuery->bindValue(":lyricist", rekordboxMetadata.getLyricist());
+    pTrackLibraryQuery->bindValue(":mix_name", rekordboxMetadata.getMixName());
+    pTrackLibraryQuery->bindValue(":disc_number", rekordboxMetadata.getDiscNumber());
+    pTrackLibraryQuery->bindValue(":release_date", rekordboxMetadata.getReleaseDate());
+    pTrackLibraryQuery->bindValue(":message", rekordboxMetadata.getMessage());
+    pTrackLibraryQuery->bindValue(":publish",
+            rekordboxMetadata.getPublish() ? 1 : 0);
+    pTrackLibraryQuery->bindValue(":hotcue_autoload",
+            rekordboxMetadata.getHotcueAutoload() ? 1 : 0);
+    pTrackLibraryQuery->bindValue(":file_created",
+            rekordboxMetadata.getFileCreated().isValid()
+                    ? QVariant(rekordboxMetadata.getFileCreated())
+                    : QVariant());
 
     QByteArray beatsBlob;
     QString beatsVersion;
@@ -945,6 +987,15 @@ TrackPointer TrackDAO::addTracksAddFile(
         // if parsing the metadata from file succeeded or failed.
     }
 
+    // The file's creation time is the source for rekordbox's file-created
+    // date. It is stored in the library and exported to devices.
+    if (!pTrack->getFileCreated().isValid()) {
+        const QDateTime fileCreated = fileAccess.info().asQFileInfo().birthTime();
+        if (fileCreated.isValid()) {
+            pTrack->setFileCreated(fileCreated);
+        }
+    }
+
     const TrackId newTrackId = addTracksAddTrack(pTrack, unremove);
     if (!newTrackId.isValid()) {
         kLogger.warning() << "addTracksAddTrack:"
@@ -1184,6 +1235,51 @@ void setTrackComment(const QSqlRecord& record, const int column, Track* pTrack) 
     pTrack->setComment(record.value(column).toString());
 }
 
+void setTrackLabel(const QSqlRecord& record, const int column, Track* pTrack) {
+    pTrack->setLabel(record.value(column).toString());
+}
+
+void setTrackOriginalArtist(const QSqlRecord& record, const int column, Track* pTrack) {
+    pTrack->setOriginalArtist(record.value(column).toString());
+}
+
+void setTrackRemixer(const QSqlRecord& record, const int column, Track* pTrack) {
+    pTrack->setRemixer(record.value(column).toString());
+}
+
+void setTrackLyricist(const QSqlRecord& record, const int column, Track* pTrack) {
+    pTrack->setLyricist(record.value(column).toString());
+}
+
+void setTrackMixName(const QSqlRecord& record, const int column, Track* pTrack) {
+    pTrack->setMixName(record.value(column).toString());
+}
+
+void setTrackDiscNumber(const QSqlRecord& record, const int column, Track* pTrack) {
+    pTrack->setDiscNumber(record.value(column).toString());
+}
+
+void setTrackReleaseDate(const QSqlRecord& record, const int column, Track* pTrack) {
+    pTrack->setReleaseDate(record.value(column).toString());
+}
+
+void setTrackMessage(const QSqlRecord& record, const int column, Track* pTrack) {
+    pTrack->setMessage(record.value(column).toString());
+}
+
+void setTrackPublish(const QSqlRecord& record, const int column, Track* pTrack) {
+    pTrack->setPublish(record.value(column).toBool());
+}
+
+void setTrackHotcueAutoload(const QSqlRecord& record, const int column, Track* pTrack) {
+    pTrack->setHotcueAutoload(record.value(column).toBool());
+}
+
+void setTrackFileCreated(const QSqlRecord& record, const int column, Track* pTrack) {
+    pTrack->setFileCreated(
+            mixxx::convertVariantToDateTime(record.value(column)));
+}
+
 void setTrackUrl(const QSqlRecord& record, const int column, Track* pTrack) {
     pTrack->setURL(record.value(column).toString());
 }
@@ -1379,6 +1475,17 @@ TrackPointer TrackDAO::getTrackById(TrackId trackId) const {
             {"rating", setTrackRating},
             {"color", setTrackColor},
             {"comment", setTrackComment},
+            {"label", setTrackLabel},
+            {"original_artist", setTrackOriginalArtist},
+            {"remixer", setTrackRemixer},
+            {"lyricist", setTrackLyricist},
+            {"mix_name", setTrackMixName},
+            {"disc_number", setTrackDiscNumber},
+            {"release_date", setTrackReleaseDate},
+            {"message", setTrackMessage},
+            {"publish", setTrackPublish},
+            {"hotcue_autoload", setTrackHotcueAutoload},
+            {"file_created", setTrackFileCreated},
             {"url", setTrackUrl},
             {"cuepoint", setTrackCuePoint},
             {"replaygain", setTrackReplayGainRatio},
@@ -1717,7 +1824,18 @@ bool TrackDAO::updateTrack(const Track& track) const {
             "coverart_location=:coverart_location,"
             "coverart_color=:coverart_color,"
             "coverart_digest=:coverart_digest,"
-            "coverart_hash=:coverart_hash "
+            "coverart_hash=:coverart_hash,"
+            "label=:label,"
+            "original_artist=:original_artist,"
+            "remixer=:remixer,"
+            "lyricist=:lyricist,"
+            "mix_name=:mix_name,"
+            "disc_number=:disc_number,"
+            "release_date=:release_date,"
+            "message=:message,"
+            "publish=:publish,"
+            "hotcue_autoload=:hotcue_autoload,"
+            "file_created=:file_created "
             "WHERE id=:track_id");
 
     query.bindValue(":track_id", trackId.toVariant());

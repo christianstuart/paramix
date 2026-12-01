@@ -17,6 +17,9 @@ Rectangle {
         model: root.model
     }
     required property var model
+    // The playlist/folder picked up by the tree drag. QML's DropEvent does
+    // not expose custom MIME payloads, so the view keeps the payload here.
+    property string draggingNodePayload: ""
     // The library search sits with the sources now that the full-width library
     // toolbar is gone. The owning pane drives the actual search; this only
     // reports edits so the debounce stays in one place.
@@ -78,8 +81,16 @@ Rectangle {
         function onModelReset() {
             root.activateDefaultSource();
         }
+        function onSmartPlaylistEditorRequested(index, creating) {
+            smartPlaylistEditor.openFor(index, creating);
+        }
 
         target: root.model
+    }
+    SmartPlaylistEditor {
+        id: smartPlaylistEditor
+
+        sidebarModel: root.model
     }
     Rectangle {
         id: treeFrame
@@ -182,13 +193,45 @@ Rectangle {
                     selectionModel: root.featureSelection
 
                     delegate: FocusScope {
+                        id: treeRow
+
                         required property int column
                         required property bool current
                         required property int depth
                         required property bool expanded
                         required property int hasChildren
+                        required property var nodeData
                         required property var icon
+                        required property string kind
+                        readonly property bool isFolder: kind === "folder"
+                        readonly property bool isSmartPlaylist: kind === "smartPlaylist"
+                        readonly property bool isMovable: isFolder || kind === "playlist" || isSmartPlaylist
                         readonly property real indentation: Theme.space3
+
+                        // Playlist folders and playlists can be picked up
+                        // and dropped above, below or into another node.
+                        Drag.active: nodeDragHandler.active
+                        Drag.dragType: Drag.Automatic
+                        Drag.keys: ["application/x-paramix-playlist-node"]
+                        Drag.mimeData: ({
+                            "application/x-paramix-playlist-node": (isFolder ? "folder:" : "playlist:") + nodeData
+                        })
+                        Drag.supportedActions: Qt.MoveAction
+
+                        DragHandler {
+                            id: nodeDragHandler
+
+                            acceptedButtons: Qt.LeftButton
+                            enabled: treeRow.isMovable
+
+                            onActiveChanged: {
+                                if (active) {
+                                    root.draggingNodePayload = (treeRow.isFolder ? "folder:" : "playlist:") + treeRow.nodeData;
+                                } else {
+                                    root.draggingNodePayload = "";
+                                }
+                            }
+                        }
 
                         // Rotate indicator when expanded by the user
                         // (requires TreeView to have a selectionModel)
@@ -294,6 +337,18 @@ Rectangle {
                             // Playlists and crates accept dropped tracks and
                             // folders; the feature decides whether it does.
                             onDropped: drop => {
+                                if (root.draggingNodePayload.length > 0) {
+                                    const payload = root.draggingNodePayload;
+                                    root.draggingNodePayload = "";
+                                    const third = height / 3;
+                                    const edge = isFolder && drop.y > third && drop.y < height - third
+                                            ? "into"
+                                            : drop.y > height / 2 ? "below" : "above";
+                                    if (!root.model.moveNode(payload, sourceIndex, edge))
+                                        root.showDropMessage(qsTr("That folder cannot be moved there."));
+                                    drop.acceptProposedAction();
+                                    return;
+                                }
                                 if (!drop.hasUrls)
                                     return;
                                 if (!root.model.dropUrls(sourceIndex, drop.urls))
@@ -318,9 +373,11 @@ Rectangle {
                                 Layout.preferredWidth: 16
                                 asynchronous: true
                                 fillMode: Image.PreserveAspectFit
-                                layer.enabled: !!icon
-                                source: icon ?? ""
-                                visible: !!icon
+                                layer.enabled: !!icon || isFolder || isSmartPlaylist
+                                source: isFolder ? "qrc:/images/library/ic_library_folder.svg"
+                                                 : isSmartPlaylist ? "qrc:/images/library/ic_library_playlist.svg"
+                                                                   : (icon ?? "")
+                                visible: !!icon || isFolder || isSmartPlaylist
 
                                 layer.effect: ColorOverlay {
                                     color: Theme.accent

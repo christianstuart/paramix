@@ -4,6 +4,8 @@
 #include <QDialogButtonBox>
 #include <QDir>
 #include <QFile>
+#include <QFileDialog>
+#include <QFileInfo>
 #include <QInputDialog>
 #include <QList>
 #include <QListWidget>
@@ -23,6 +25,7 @@
 #include "library/dlgtrackmetadataexport.h"
 #include "library/externaltrackcollection.h"
 #include "library/library.h"
+#include "library/libraryrelocator.h"
 #include "library/trackcollection.h"
 #include "library/trackcollectionmanager.h"
 #include "library/trackmodel.h"
@@ -323,6 +326,14 @@ void WTrackMenu::createActions() {
         connect(m_pAutoDJReplaceAct, &QAction::triggered, this, &WTrackMenu::slotAddToAutoDJReplace);
     }
 
+    if (featureIsEnabled(Feature::Playlist)) {
+        m_pAddToTagListAct = make_parented<QAction>(tr("Add to Tag List"), this);
+        connect(m_pAddToTagListAct,
+                &QAction::triggered,
+                this,
+                &WTrackMenu::slotAddToTagList);
+    }
+
     if (featureIsEnabled(Feature::Remove)) {
         // Keyboard shortcuts are set here just to have them displayed in the menu.
         // Actual keypress is handled in WTrackTableView::keyPressEvent().
@@ -391,6 +402,19 @@ void WTrackMenu::createActions() {
     if (featureIsEnabled(Feature::FileBrowser)) {
         m_pFileBrowserAct = make_parented<QAction>(tr("Open in File Browser"), this);
         connect(m_pFileBrowserAct, &QAction::triggered, this, &WTrackMenu::slotOpenInFileBrowser);
+    }
+
+    if (featureIsEnabled(Feature::FileBrowser)) {
+        m_pRelocateAct = make_parented<QAction>(tr("Relocate..."), this);
+        connect(m_pRelocateAct,
+                &QAction::triggered,
+                this,
+                &WTrackMenu::slotRelocateTrack);
+        m_pAutoRelocateAct = make_parented<QAction>(tr("Auto Relocate..."), this);
+        connect(m_pAutoRelocateAct,
+                &QAction::triggered,
+                this,
+                &WTrackMenu::slotAutoRelocateTracks);
     }
 
     if (featureIsEnabled(Feature::SelectInLibrary)) {
@@ -669,6 +693,10 @@ void WTrackMenu::setupActions() {
         addMenu(m_pCrateMenu);
     }
 
+    if (featureIsEnabled(Feature::Playlist) && m_pAddToTagListAct) {
+        addAction(m_pAddToTagListAct);
+    }
+
     if (featureIsEnabled(Feature::Remove)) {
         if (m_pTrackModel->hasCapabilities(TrackModel::Capability::Remove)) {
             addAction(m_pRemoveAct);
@@ -816,6 +844,8 @@ void WTrackMenu::setupActions() {
 
     if (featureIsEnabled(Feature::FileBrowser)) {
         addAction(m_pFileBrowserAct);
+        addAction(m_pRelocateAct);
+        addAction(m_pAutoRelocateAct);
     }
 
     if (featureIsEnabled(Feature::Properties)) {
@@ -1585,6 +1615,14 @@ void WTrackMenu::slotUpdateExternalTrackCollection(
     }
 
     externalTrackCollection->updateTracks(getTrackRefs());
+}
+
+void WTrackMenu::slotAddToTagList() {
+    const TrackIdList trackIds = getTrackIds();
+    if (trackIds.isEmpty()) {
+        return;
+    }
+    m_pLibrary->addTracksToTagList(trackIds);
 }
 
 void WTrackMenu::slotPopulatePlaylistMenu() {
@@ -2986,6 +3024,60 @@ void WTrackMenu::slotPurge() {
     }
     m_pTrackModel->purgeTracks(getTrackIndices());
     emit restoreCurrentViewStateOrIndex();
+}
+
+void WTrackMenu::slotRelocateTrack() {
+    const TrackIdList trackIds = getTrackIds();
+    if (trackIds.size() != 1) {
+        QMessageBox::information(this,
+                tr("Relocate Track"),
+                tr("Select exactly one track to relocate."));
+        return;
+    }
+    TrackCollection* pCollection =
+            m_pLibrary->trackCollectionManager()->internalCollection();
+    LibraryRelocator relocator(pCollection);
+    const QString oldLocation = relocator.trackLocation(trackIds.first());
+    const QString filter = tr("Audio Files (%1);;All Files (*)")
+                                   .arg(SoundSourceProxy::getSupportedFileNamePatterns()
+                                                   .join(QLatin1Char(' ')));
+    const QString newPath = QFileDialog::getOpenFileName(this,
+            tr("Relocate Track"),
+            QFileInfo(oldLocation).absolutePath(),
+            filter);
+    if (newPath.isEmpty()) {
+        return;
+    }
+    QString error;
+    if (!relocator.relocate(trackIds.first(), newPath, &error)) {
+        QMessageBox::warning(this, tr("Relocate Track"), error);
+    }
+}
+
+void WTrackMenu::slotAutoRelocateTracks() {
+    const TrackIdList trackIds = getTrackIds();
+    if (trackIds.isEmpty()) {
+        return;
+    }
+    const QString root = QFileDialog::getExistingDirectory(this,
+            tr("Auto Relocate"),
+            QDir::homePath());
+    if (root.isEmpty()) {
+        return;
+    }
+    LibraryRelocator relocator(
+            m_pLibrary->trackCollectionManager()->internalCollection());
+    QSet<TrackId> missed;
+    QString error;
+    const int relocated = relocator.autoRelocate(
+            trackIds, {root}, &missed, &error);
+    QMessageBox::information(this,
+            tr("Auto Relocate"),
+            error.isEmpty()
+                    ? tr("Relocated %1 track(s); %2 still missing.")
+                              .arg(relocated)
+                              .arg(missed.size())
+                    : error);
 }
 
 void WTrackMenu::clearTrackSelection() {
