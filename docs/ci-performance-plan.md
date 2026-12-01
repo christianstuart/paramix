@@ -490,6 +490,19 @@ seven days) and keeps the macOS x64 target exercised when no PR touches C++.
 On a public repo it costs no billed minutes. A failed nightly marks `main` red
 without blocking merges.
 
+#### 2e. Retry runner provisioning losses (implemented)
+
+`.github/workflows/ci-retry.yml` runs when a `CI` run completes with `failure`
+and re-runs the failed jobs only when **every** failed job executed zero steps —
+the signature of a runner that was assigned but never started. It retries at
+most twice per run; a failure that executed any step (compile error, failing
+test, broken configure) is never retried.
+
+Why: on 2026-12-01 the macOS arm64 pool handed out dead machines five times.
+Each job was cancelled after exactly 15 minutes with zero steps executed, which
+left a required check red for changes that were fine and needed a manual
+re-run.
+
 **Phase 2 exit criteria:** docs-only PR completes in < 2 min with all five
 required checks reported; a PR restored from `main`'s chain reports a higher
 hit rate than the current per-hash scheme; no run is canceled that produced a
