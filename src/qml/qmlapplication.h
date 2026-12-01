@@ -44,7 +44,7 @@ class QmlApplication : public QObject {
     void slotWindowChanged(QQuickWindow* window);
 
   private:
-    void registerImageProvider();
+    void registerImageProvider(QQmlApplicationEngine* pEngine);
     void setupSpinnyCoverControls();
     void updateSpinnyCoverControls();
 
