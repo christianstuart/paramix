@@ -294,17 +294,29 @@ jobs:
           PARAMIX_CI_MINIMAL: "1"
         run: |
           set -euo pipefail
-          if [ -d "${RUNNER_TEMP}/apt-archives" ]; then
-            sudo cp -a "${RUNNER_TEMP}/apt-archives/." /var/cache/apt/archives/
+          shopt -s nullglob
+          cached=("${RUNNER_TEMP}/apt-archives/"*.deb)
+          if [ "${#cached[@]}" -gt 0 ]; then
+            sudo cp -a "${cached[@]}" /var/cache/apt/archives/
           fi
           tools/debian_buildenv.sh setup
 
       - name: Stage apt package cache
+        # Only *.deb: the archive directory also holds a root-owned `lock` and a
+        # `partial/` directory, and archiving those made the cache save fail
+        # ("tar failed with exit code 2") on the first attempt.
         if: github.ref == 'refs/heads/main' && steps.apt_restore.outputs.cache-hit != 'true'
         run: |
           set -euo pipefail
+          shopt -s nullglob
+          debs=(/var/cache/apt/archives/*.deb)
           mkdir -p "${RUNNER_TEMP}/apt-archives"
-          sudo cp -a /var/cache/apt/archives/. "${RUNNER_TEMP}/apt-archives/"
+          if [ "${#debs[@]}" -eq 0 ]; then
+            echo "::warning::no .deb files kept in /var/cache/apt/archives"
+            exit 0
+          fi
+          sudo cp -a "${debs[@]}" "${RUNNER_TEMP}/apt-archives/"
+          echo "staged ${#debs[@]} packages"
 
       - name: Save apt package cache
         if: github.ref == 'refs/heads/main' && steps.apt_restore.outputs.cache-hit != 'true'
