@@ -168,9 +168,13 @@ CI runs six jobs: `Classify changes`, `checks`, `Linux x64`, `Windows x64`, `mac
   push, missing base), everything builds.
 - **The clang-format gate checks changed C++ files only.** The imported tree is not wholly
   formatted, so a whole-tree check cannot pass; touching a legacy file means formatting that file.
-- **Linux runs the full suite (1 520 tests executed; 38 are upstream `DISABLED_` cases)** — that
-  is expected, not a failure. A single test is capped at 300 s (`ctest --timeout`), so a hang
-  fails the job instead of consuming it.
+- **Linux runs the suite (1 508 tests executed; 38 are upstream `DISABLED_` cases)** — that is
+  expected, not a failure. A single test is capped at 300 s (`ctest --timeout`), so a hang fails
+  the job instead of consuming it.
+- **`QmlLibraryProxyTest.*` is temporarily excluded from CI** because it produces false reds on the
+  current runner image (one hang, two locked-database failures). Tracked in issue #119 and owned by
+  the library workstream; the exclusion lives in `.github/workflows/ci.yml` and should be removed
+  with the fix.
 - **macOS and Windows build but do not run tests**, matching upstream. Green there means
   "compiles". They configure with `BUILD_TESTING=OFF` and `BUILD_BENCH=OFF`, so the test binary is
   not built there at all.
