@@ -4,6 +4,8 @@
 #include <QObject>
 #include <QQmlEngine>
 #include <QString>
+#include <QStringList>
+#include <QVariantList>
 #include <Qt>
 #include <memory>
 
@@ -171,6 +173,45 @@ class QmlLibraryProxy : public QObject {
     QString analysisTrackTitle() const;
     Q_INVOKABLE void refreshWaveformCacheDiskUsage();
     Q_INVOKABLE bool clearCachedWaveforms();
+    /// Distinct musical keys in the collection, for the track filter.
+    Q_INVOKABLE QStringList availableKeys() const;
+
+    /// Missing Files manager.
+    Q_INVOKABLE QVariantList missingTracks() const;
+    Q_INVOKABLE bool relocateTrack(const QString& trackId, const QString& path);
+    Q_INVOKABLE int autoRelocateTracks(const QStringList& trackIds,
+            const QString& root);
+    Q_INVOKABLE int removeMissingTracks(const QStringList& trackIds);
+    Q_INVOKABLE QString chooseRelocateFile(const QString& suggestedPath) const;
+    Q_INVOKABLE QString chooseFolder(const QString& title) const;
+    Q_INVOKABLE void showMissingFiles();
+
+    /// Duplicate finder: groups of collection tracks sharing title + artist.
+    Q_INVOKABLE QVariantList findDuplicates() const;
+    Q_INVOKABLE int removeTracksFromCollection(const QStringList& trackIds);
+    Q_INVOKABLE void showDuplicates();
+
+    /// Library profiles (restart-based settings directories).
+    Q_INVOKABLE QVariantList libraryProfiles() const;
+    Q_INVOKABLE bool addLibraryProfile(const QString& name, const QString& path);
+    Q_INVOKABLE bool switchLibraryProfile(const QString& path);
+    Q_INVOKABLE void useDefaultLibraryProfile();
+    Q_INVOKABLE void showLibraryProfiles();
+
+    /// Library backups.
+    Q_INVOKABLE QVariantList listBackups() const;
+    Q_INVOKABLE QString createBackup();
+    Q_INVOKABLE bool deleteBackup(const QString& name);
+    Q_INVOKABLE bool restoreBackup(const QString& name);
+    Q_INVOKABLE QString backupDirectory() const;
+    Q_INVOKABLE bool setBackupDirectory(const QString& path);
+    Q_INVOKABLE void showBackups();
+
+    /// rekordbox `DJ_PLAYLISTS` XML export and import.
+    Q_INVOKABLE QString chooseXmlExportFile() const;
+    Q_INVOKABLE bool exportCollectionXml(const QString& path);
+    Q_INVOKABLE QString chooseXmlImportFile() const;
+    Q_INVOKABLE bool importCollectionXml(const QString& path);
 
     QQmlListProperty<QmlLibrarySource> sources() {
         return {this,
@@ -234,6 +275,11 @@ class QmlLibraryProxy : public QObject {
             int hotcueNumber);
 
   signals:
+    void missingFilesRequested();
+    void missingTracksChanged();
+    void duplicatesRequested();
+    void libraryProfilesRequested();
+    void backupsRequested();
     void libraryScanActiveChanged();
     void waveformCacheDiskUsageChanged();
     void analysisActiveChanged();

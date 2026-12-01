@@ -1,7 +1,9 @@
 #include "library/trackset/setlogfeature.h"
 
 #include <QDateTime>
+#include <QLocale>
 #include <QMenu>
+#include <QSet>
 #include <QSqlTableModel>
 
 #include "library/library.h"
@@ -20,7 +22,28 @@
 #include "widget/wtracktableview.h"
 
 namespace {
+
 constexpr int kNumToplevelHistoryEntries = 5;
+
+/// Every real history session below `pItem`. Year and month nodes carry the
+/// placeholder id, so only Playlist-kind nodes contribute.
+void collectSessionIds(TreeItem* pItem, QSet<int>* pIds) {
+    if (pItem == nullptr) {
+        return;
+    }
+    for (TreeItem* pChild : pItem->children()) {
+        if (pChild->kind() == TreeItem::NodeKind::Playlist) {
+            bool ok = false;
+            const int id = pChild->getData().toInt(&ok);
+            if (ok && id != kInvalidPlaylistId) {
+                pIds->insert(id);
+            }
+        } else {
+            collectSessionIds(pChild, pIds);
+        }
+    }
+}
+
 } // namespace
 
 using namespace mixxx::library::prefs;
@@ -161,8 +184,12 @@ void SetlogFeature::slotDeletePlaylist() {
 }
 
 bool SetlogFeature::isYearIndex(const QModelIndex& index) const {
-    return m_yearNodeId != kInvalidPlaylistId &&
-            playlistIdFromIndex(index) == m_yearNodeId;
+    if (!index.isValid()) {
+        return false;
+    }
+    const auto* pItem = static_cast<const TreeItem*>(index.internalPointer());
+    return pItem != nullptr &&
+            pItem->kind() == TreeItem::NodeKind::HistoryGroup;
 }
 
 bool SetlogFeature::isCurrentPlaylistIndex(const QModelIndex& index) const {
@@ -298,10 +325,13 @@ QModelIndex SetlogFeature::constructChildModel(int selectedId) {
 
     // Nice to have: restore previous expanded/collapsed state of YEAR items
     clearChildModel();
-    QMap<int, TreeItem*> groups;
+    QMap<int, TreeItem*> years;
+    QMap<QPair<int, int>, TreeItem*> months;
     std::vector<std::unique_ptr<TreeItem>> itemList;
     // Generous estimate (number of years the db is used ;))
     itemList.reserve(kNumToplevelHistoryEntries + 15);
+    const QIcon historyGroupIcon(
+            QStringLiteral(":/images/library/ic_library_history.svg"));
 
     for (int row = 0; row < playlistTableModel.rowCount(); ++row) {
         int id =
@@ -329,30 +359,44 @@ QModelIndex SetlogFeature::constructChildModel(int selectedId) {
         // Show only [kNumToplevelHistoryEntries] recent playlists at the top level
         // before grouping them by year.
         if (row >= kNumToplevelHistoryEntries) {
-            // group by year
-            int yearCreated = dateCreated.date().year();
+            // Group older sessions by year, then by month.
+            const QDate createdDate = dateCreated.date();
+            const int yearCreated = createdDate.year();
+            const int monthCreated = createdDate.month();
 
-            auto i = groups.find(yearCreated);
-            TreeItem* pGroupItem;
-            if (i != groups.end() && i.key() == yearCreated) {
-                // get YEAR item the playlist will sorted into
-                pGroupItem = i.value();
-            } else {
-                // create YEAR item the playlist will sorted into
-                // store id of empty placeholder playlist
-                auto pNewGroupItem = std::make_unique<TreeItem>(
+            TreeItem* pYearItem = years.value(yearCreated, nullptr);
+            if (pYearItem == nullptr) {
+                auto pNewYearItem = std::make_unique<TreeItem>(
                         QString::number(yearCreated), m_yearNodeId);
-                pGroupItem = pNewGroupItem.get();
-                groups.insert(yearCreated, pGroupItem);
-                itemList.push_back(std::move(pNewGroupItem));
+                pNewYearItem->setKind(TreeItem::NodeKind::HistoryGroup);
+                pNewYearItem->setIcon(historyGroupIcon);
+                pYearItem = pNewYearItem.get();
+                years.insert(yearCreated, pYearItem);
+                itemList.push_back(std::move(pNewYearItem));
             }
 
-            TreeItem* pItem = pGroupItem->appendChild(label, id);
+            const QPair<int, int> monthKey(yearCreated, monthCreated);
+            TreeItem* pMonthItem = months.value(monthKey, nullptr);
+            if (pMonthItem == nullptr) {
+                const QString monthName = QLocale().monthName(
+                        monthCreated, QLocale::LongFormat);
+                auto pNewMonthItem = std::make_unique<TreeItem>(
+                        monthName, m_yearNodeId);
+                pNewMonthItem->setKind(TreeItem::NodeKind::HistoryGroup);
+                pNewMonthItem->setIcon(historyGroupIcon);
+                pMonthItem = pNewMonthItem.get();
+                months.insert(monthKey, pMonthItem);
+                pYearItem->insertChild(pYearItem->childRows(), std::move(pNewMonthItem));
+            }
+
+            TreeItem* pItem = pMonthItem->appendChild(label, id);
+            pItem->setKind(TreeItem::NodeKind::Playlist);
             pItem->setBold(m_playlistIdsOfSelectedTrack.contains(id));
             decorateChild(pItem, id);
         } else {
             // add most recent top-level playlist
             auto pItem = std::make_unique<TreeItem>(label, id);
+            pItem->setKind(TreeItem::NodeKind::Playlist);
             pItem->setBold(m_playlistIdsOfSelectedTrack.contains(id));
             decorateChild(pItem.get(), id);
 
@@ -535,18 +579,10 @@ void SetlogFeature::lockOrUnlockAllChildPlaylists(bool lock) {
     if (!item) {
         return;
     }
-    const QList<TreeItem*> yearChildren = item->children();
-    if (yearChildren.isEmpty()) {
-        return;
-    }
-
     QSet<int> ids;
-    for (const auto& pChild : yearChildren) {
-        bool ok = false;
-        int childId = pChild->getData().toInt(&ok);
-        if (ok && childId != kInvalidPlaylistId) {
-            ids.insert(childId);
-        }
+    collectSessionIds(item, &ids);
+    if (ids.isEmpty()) {
+        return;
     }
     m_playlistDao.setPlaylistsLocked(ids, lock);
 }
@@ -559,8 +595,9 @@ void SetlogFeature::slotDeleteAllUnlockedChildPlaylists() {
     if (!item) {
         return;
     }
-    const QList<TreeItem*> yearChildren = item->children();
-    if (yearChildren.isEmpty()) {
+    QSet<int> sessionIds;
+    collectSessionIds(item, &sessionIds);
+    if (sessionIds.isEmpty()) {
         return;
     }
     QString year = m_lastRightClickedIndex.data().toString();
@@ -579,24 +616,18 @@ void SetlogFeature::slotDeleteAllUnlockedChildPlaylists() {
     }
 
     QStringList ids;
-    int count = 0;
-    for (const auto& pChild : yearChildren) {
-        bool ok = false;
-        int childId = pChild->getData().toInt(&ok);
-        if (ok && childId != kInvalidPlaylistId) {
-            ids.append(pChild->getData().toString());
-            count++;
-        }
+    for (const int id : std::as_const(sessionIds)) {
+        ids.append(QString::number(id));
     }
     // Double-check, this is a weighty decision
     btn = QMessageBox::warning(nullptr,
             tr("Confirm Deletion"),
             //: %1 is the number of playlists to be deleted
-            //: %2 is the year
+            //: %2 is the year or month
             //: <b> + </b> are used to make the text in between bold in the popup
             //: <br> is a linebreak
             tr("Deleting %1 playlists from <b>%2</b>.<br><br>")
-                    .arg(QString::number(count), year),
+                    .arg(QString::number(ids.size()), year),
             QMessageBox::Ok | QMessageBox::Cancel,
             QMessageBox::Cancel);
     if (btn != QMessageBox::Ok) {
@@ -768,6 +799,11 @@ void SetlogFeature::activate() {
 
 void SetlogFeature::activateChild(const QModelIndex& index) {
     // qDebug() << "SetlogFeature::activateChild()" << index;
+    if (isYearIndex(index)) {
+        // Year and month nodes are headings. Selecting one does not open a
+        // track list; the tree expands and collapses it instead.
+        return;
+    }
     int playlistId = playlistIdFromIndex(index);
     if (playlistId == kInvalidPlaylistId) {
         // may happen during initialization

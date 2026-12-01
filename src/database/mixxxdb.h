@@ -18,6 +18,10 @@ class MixxxDb : public QObject {
             int schemaVersion = kRequiredSchemaVersion,
             const QString& schemaFile = kDefaultSchemaFile);
 
+    /// Applies a database staged as `mixxxdb.sqlite.restore` before the pool
+    /// opens. Must be called while no connection to the library is open.
+    static void applyPendingRestore(const QString& settingsPath);
+
     explicit MixxxDb(
             const UserSettingsPointer& pConfig,
             bool inMemoryConnection = false);

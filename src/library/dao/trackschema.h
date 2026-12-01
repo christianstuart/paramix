@@ -54,6 +54,17 @@ const QString LIBRARYTABLE_COVERART_COLOR = QStringLiteral("coverart_color");
 const QString LIBRARYTABLE_COVERART_DIGEST = QStringLiteral("coverart_digest");
 const QString LIBRARYTABLE_COVERART_HASH = QStringLiteral("coverart_hash");
 const QString LIBRARYTABLE_CRATE = QStringLiteral("crate");
+const QString LIBRARYTABLE_LABEL = QStringLiteral("label");
+const QString LIBRARYTABLE_ORIGINAL_ARTIST = QStringLiteral("original_artist");
+const QString LIBRARYTABLE_REMIXER = QStringLiteral("remixer");
+const QString LIBRARYTABLE_LYRICIST = QStringLiteral("lyricist");
+const QString LIBRARYTABLE_MIX_NAME = QStringLiteral("mix_name");
+const QString LIBRARYTABLE_DISC_NUMBER = QStringLiteral("disc_number");
+const QString LIBRARYTABLE_RELEASE_DATE = QStringLiteral("release_date");
+const QString LIBRARYTABLE_MESSAGE = QStringLiteral("message");
+const QString LIBRARYTABLE_PUBLISH = QStringLiteral("publish");
+const QString LIBRARYTABLE_HOTCUE_AUTOLOAD = QStringLiteral("hotcue_autoload");
+const QString LIBRARYTABLE_FILE_CREATED = QStringLiteral("file_created");
 
 const QString TRACKLOCATIONSTABLE_ID = QStringLiteral("id");
 const QString TRACKLOCATIONSTABLE_LOCATION = QStringLiteral("location");

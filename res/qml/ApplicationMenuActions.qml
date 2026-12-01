@@ -25,10 +25,16 @@ Item {
     property alias helpSettingsDirectory: helpSettingsDirectoryAction
     property alias helpTranslate: helpTranslateAction
     property alias helpUserManual: helpUserManualAction
+    property alias libraryBackups: libraryBackupsAction
     property alias libraryCreateCrate: libraryCreateCrateAction
     property alias libraryCreatePlaylist: libraryCreatePlaylistAction
     property alias libraryExport: libraryExportAction
+    property alias libraryDuplicates: libraryDuplicatesAction
     property alias libraryExportRekordbox: libraryExportRekordboxAction
+    property alias libraryExportXml: libraryExportXmlAction
+    property alias libraryImportXml: libraryImportXmlAction
+    property alias libraryMissingFiles: libraryMissingFilesAction
+    property alias libraryProfiles: libraryProfilesAction
     property alias libraryRescan: libraryRescanAction
     property alias librarySearchCurrentView: librarySearchCurrentViewAction
     property alias librarySearchTracks: librarySearchTracksAction
@@ -130,6 +136,56 @@ Item {
         text: qsTranslate("WMainMenuBar", "Export Library to Rekordbox...")
 
         onTriggered: Mixxx.Library.exportLibraryToRekordbox()
+    }
+    Action {
+        id: libraryExportXmlAction
+
+        text: qsTranslate("WMainMenuBar", "Export Collection as XML...")
+
+        onTriggered: {
+            const path = Mixxx.Library.chooseXmlExportFile();
+            if (path.length > 0)
+                Mixxx.Library.exportCollectionXml(path);
+        }
+    }
+    Action {
+        id: libraryImportXmlAction
+
+        text: qsTranslate("WMainMenuBar", "Import Collection from XML...")
+
+        onTriggered: {
+            const path = Mixxx.Library.chooseXmlImportFile();
+            if (path.length > 0)
+                Mixxx.Library.importCollectionXml(path);
+        }
+    }
+    Action {
+        id: libraryMissingFilesAction
+
+        text: qsTranslate("WMainMenuBar", "Missing Files...")
+
+        onTriggered: Mixxx.Library.showMissingFiles()
+    }
+    Action {
+        id: libraryDuplicatesAction
+
+        text: qsTranslate("WMainMenuBar", "Find Duplicates...")
+
+        onTriggered: Mixxx.Library.showDuplicates()
+    }
+    Action {
+        id: libraryProfilesAction
+
+        text: qsTranslate("WMainMenuBar", "Library Profiles...")
+
+        onTriggered: Mixxx.Library.showLibraryProfiles()
+    }
+    Action {
+        id: libraryBackupsAction
+
+        text: qsTranslate("WMainMenuBar", "Backups...")
+
+        onTriggered: Mixxx.Library.showBackups()
     }
     Action {
         id: librarySearchCurrentViewAction

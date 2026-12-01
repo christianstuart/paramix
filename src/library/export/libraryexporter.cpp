@@ -6,6 +6,7 @@
 #include "library/export/engineprimeexportjob.h"
 #include "library/export/engineprimeexportrequest.h"
 #ifdef __REKORDBOX__
+#include "library/export/rekordbox/rekordboxdeviceejector.h"
 #include "library/export/rekordbox/rekordboxexportjob.h"
 #include "library/export/rekordbox/rekordboxexportrequest.h"
 #endif
@@ -123,12 +124,24 @@ void LibraryExporter::beginRekordboxExport(
     connect(pJobThread,
             &rekordbox::RekordboxExportJob::completed,
             this,
-            [](int numTracks, int numPlaylists) {
+            [this, pRequest](int numTracks, int numPlaylists) {
                 QMessageBox::information(nullptr,
                         tr("Export Completed"),
                         tr("Exported %1 track(s) and %2 playlist(s).")
                                 .arg(numTracks)
                                 .arg(numPlaylists));
+                const QString devicePath = pRequest->deviceRoot.absolutePath();
+                if (QMessageBox::question(nullptr,
+                            tr("Eject Device"),
+                            tr("Eject %1 now?").arg(devicePath),
+                            QMessageBox::Yes | QMessageBox::No,
+                            QMessageBox::No) != QMessageBox::Yes) {
+                    return;
+                }
+                QString error;
+                if (!rekordbox::RekordboxDeviceEjector::eject(devicePath, &error)) {
+                    QMessageBox::warning(nullptr, tr("Eject Failed"), error);
+                }
             });
     connect(pJobThread,
             &rekordbox::RekordboxExportJob::failed,

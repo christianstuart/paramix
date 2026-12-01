@@ -7,6 +7,7 @@
 #include <QStringList>
 #include <QTimer>
 #include <QUrl>
+#include <QVariantList>
 
 #include "library/trackmodel.h"
 #include "qml/qmllibrarytracklistcolumn.h"
@@ -34,6 +35,11 @@ class QmlLibraryTrackListModel : public QIdentityProxyModel {
         CoverArt,
         Delegate,
         HasStems,
+        Rating,
+        Color,
+        Played,
+        LastPlayedAt,
+        DateAdded,
     };
     Q_ENUM(Roles);
 
@@ -84,12 +90,23 @@ class QmlLibraryTrackListModel : public QIdentityProxyModel {
     QVariant data(const QModelIndex& index, int role) const override;
     int columnCount(const QModelIndex& index = QModelIndex()) const override;
     Q_INVOKABLE QUrl getUrl(int row) const;
+    Q_INVOKABLE QString getTrackId(int row) const;
     Q_INVOKABLE QUrl getCoverArtUrl(int row) const;
     Q_INVOKABLE QColor getDecorationColor(int row) const;
     Q_INVOKABLE mixxx::qml::QmlTrackProxy* getTrack(int row) const;
     Q_INVOKABLE TrackModel::Capabilities getCapabilities() const;
     Q_INVOKABLE bool hasCapabilities(TrackModel::Capabilities caps) const;
     Q_INVOKABLE void search(const QString& searchText);
+    /// Applies the track-filter bar's picks as an additional SQL predicate.
+    Q_INVOKABLE void applyTrackFilter(double bpmMin,
+            double bpmMax,
+            const QString& key,
+            int minRating,
+            int colorId,
+            const QVariantList& tagIds);
+    Q_INVOKABLE void clearTrackFilter();
+    /// Commits an inline cell edit through the source track model.
+    Q_INVOKABLE bool setCellValue(int row, int column, const QString& value);
     QHash<int, QByteArray> roleNames() const override;
     Q_INVOKABLE QVariant headerData(int section,
             Qt::Orientation orientation,

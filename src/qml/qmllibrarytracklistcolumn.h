@@ -47,6 +47,8 @@ class QmlLibraryTrackListColumn : public QObject {
         TimesPlayed = ColumnCache::COLUMN_LIBRARYTABLE_TIMESPLAYED,
         LastPlayed = ColumnCache::COLUMN_LIBRARYTABLE_LAST_PLAYED_AT,
         ReplayGain = ColumnCache::COLUMN_LIBRARYTABLE_REPLAYGAIN,
+        Rating = ColumnCache::COLUMN_LIBRARYTABLE_RATING,
+        Color = ColumnCache::COLUMN_LIBRARYTABLE_COLOR,
     };
     Q_ENUM(SQLColumns)
     enum class Role {

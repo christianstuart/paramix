@@ -1,4 +1,5 @@
 import "." as Skin
+import Mixxx 1.0 as Mixxx
 import Qt.labs.qmlmodels
 import QtQml
 import QtQuick
@@ -126,17 +127,38 @@ Item {
                 trackList: trackList
                 visible: root.sidebar !== null && root.sidebar.autoDjActive === true
             }
+            LibraryComponent.TrackFilterBar {
+                id: trackFilterBar
+
+                anchors.left: parent.left
+                anchors.right: parent.right
+                anchors.top: autoDjBar.visible ? autoDjBar.bottom : parent.top
+                // The Auto DJ processor pulls from row 0, so filtering its
+                // queue would change the playback order.
+                enabled: !(root.sidebar && root.sidebar.autoDjActive)
+                trackList: trackList ? trackList.model : null
+            }
             LibraryComponent.TrackList {
                 id: trackList
 
                 anchors.bottom: taskStatusStrip.top
                 anchors.left: parent.left
-                anchors.right: parent.right
-                anchors.top: autoDjBar.visible ? autoDjBar.bottom : parent.top
+                anchors.right: trackList.infoVisible ? trackInfoPanel.left : parent.right
+                anchors.top: trackFilterBar.bottom
                 // FIXME: this is necessary to prevent the header label to render outside of the table when horizontally scrolling: https://github.com/mixxxdj/mixxx/pull/14514#issuecomment-3311914346
                 clip: true
                 model: root.sidebar.tracklist
                 sidebar: root.sidebar
+            }
+            LibraryComponent.TrackInfoPanel {
+                id: trackInfoPanel
+
+                anchors.bottom: taskStatusStrip.top
+                anchors.right: parent.right
+                anchors.top: trackFilterBar.bottom
+                track: trackList.currentTrack
+                visible: trackList.infoVisible
+                width: 300
             }
             // Background jobs (stem separation, analysis) report at the bottom
             // of the track browser only, so the source tree keeps its full
@@ -167,5 +189,33 @@ Item {
         }
 
         target: root.sidebar
+    }
+    Connections {
+        function onMissingFilesRequested() {
+            missingFilesDialog.openFor();
+        }
+        function onDuplicatesRequested() {
+            duplicateTracksDialog.openFor();
+        }
+        function onLibraryProfilesRequested() {
+            libraryProfilesDialog.openFor();
+        }
+        function onBackupsRequested() {
+            backupsDialog.openFor();
+        }
+
+        target: Mixxx.Library
+    }
+    LibraryComponent.MissingFilesDialog {
+        id: missingFilesDialog
+    }
+    LibraryComponent.DuplicateTracksDialog {
+        id: duplicateTracksDialog
+    }
+    LibraryComponent.LibraryProfilesDialog {
+        id: libraryProfilesDialog
+    }
+    LibraryComponent.BackupsDialog {
+        id: backupsDialog
     }
 }

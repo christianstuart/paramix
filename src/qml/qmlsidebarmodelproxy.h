@@ -117,12 +117,28 @@ class QmlSidebarModelProxy : public SidebarModel {
     Q_INVOKABLE QVariantList contextMenu(const QModelIndex& index) const;
     Q_INVOKABLE void invokeContextMenuAction(
             const QModelIndex& index, const QString& action);
+    /// Moves a dragged playlist/folder next to or into `target`.
+    Q_INVOKABLE bool moveNode(const QString& payload,
+            const QModelIndex& target,
+            const QString& edge);
+
+    /// Data for the QML intelligent-playlist editor. `creating` means `index`
+    /// is the parent (feature heading or folder).
+    Q_INVOKABLE QVariantMap smartPlaylistEditorData(const QModelIndex& index,
+            bool creating) const;
+    /// Saves the editor's name/logic/conditions.
+    Q_INVOKABLE bool saveSmartPlaylist(const QModelIndex& index,
+            bool creating,
+            const QString& name,
+            const QString& logic,
+            const QVariantList& conditions);
 
     /// Drops `urls` onto the playlist, crate or source at `index`. Returns
     /// true if the feature accepted the drop.
     Q_INVOKABLE bool dropUrls(const QModelIndex& index, const QList<QUrl>& urls);
 
   signals:
+    void smartPlaylistEditorRequested(const QModelIndex& index, bool creating);
     void tracklistChanged();
     void searchTextChanged();
     void autoDjActiveChanged();

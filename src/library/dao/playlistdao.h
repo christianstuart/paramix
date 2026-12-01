@@ -20,6 +20,7 @@ class PlaylistDAO : public QObject, public virtual DAO {
         PLHT_NOT_HIDDEN = 0,
         PLHT_AUTO_DJ = 1,
         PLHT_SET_LOG = 2,
+        PLHT_TAG_LIST = 3,
         PLHT_UNKNOWN = -1
     };
 
@@ -35,7 +36,11 @@ class PlaylistDAO : public QObject, public virtual DAO {
     void initialize(const QSqlDatabase& database) override;
 
     // Create a playlist, fails with -1 if already exists
-    int createPlaylist(const QString& name, const HiddenType type = PLHT_NOT_HIDDEN);
+    // A folderId other than kInvalidPlaylistId files the playlist in that
+    // playlist folder; kInvalidPlaylistId means the tree root.
+    int createPlaylist(const QString& name,
+            const HiddenType type = PLHT_NOT_HIDDEN,
+            int folderId = kInvalidPlaylistId);
     // Create a playlist, appends "(n)" if already exists, name becomes the new name
     int createUniquePlaylist(QString* pName, const HiddenType type = PLHT_NOT_HIDDEN);
     // Delete a playlist
@@ -68,11 +73,33 @@ class PlaylistDAO : public QObject, public virtual DAO {
     unsigned int playlistCount() const;
     // Get all playlist ids and names of a specific type
     QList<QPair<int, QString>> getPlaylists(const HiddenType hidden) const;
+    // The first playlist id of a hidden type, or kInvalidPlaylistId.
+    int getPlaylistIdByHiddenType(const HiddenType hidden) const;
     QList<QPair<int, QString>> getUnlockedPlaylists(const HiddenType hidden) const;
     // Find out the name of the playlist at the given Id
     QString getPlaylistName(const int playlistId) const;
     // Get the playlist id by its name
     int getPlaylistIdFromName(const QString& name) const;
+    // Get the playlist id by its name among the siblings of `folderId`.
+    int getPlaylistIdFromName(const QString& name, int folderId) const;
+    // The folder a playlist is filed in, or kInvalidPlaylistId for the root.
+    int getFolderId(int playlistId) const;
+    // File a playlist in another folder (kInvalidPlaylistId for the root).
+    bool setFolderId(int playlistId, int folderId);
+    // The next free sibling position under a folder, considering playlists
+    // and folders together.
+    int getNextPositionInFolder(int folderId) const;
+    int getPlaylistPosition(int playlistId) const;
+    bool setPlaylistPosition(int playlistId, int position);
+    // Playlist ids directly in `folderId` (kInvalidPlaylistId for the root).
+    QList<int> getPlaylistIdsInFolder(int folderId) const;
+
+    // Intelligent playlists store rekordbox's SmartList XML. An empty rule
+    // means an ordinary playlist.
+    QString getSmartRule(int playlistId) const;
+    bool setSmartRule(int playlistId, const QString& ruleXml);
+    bool isSmartPlaylist(int playlistId) const;
+    QList<int> getSmartPlaylistIds() const;
     // Get the id of the playlist at index. Note that the index is the natural
     // position in the database table, not the display order position column
     // stored in the database.
@@ -98,6 +125,8 @@ class PlaylistDAO : public QObject, public virtual DAO {
     bool insertTrackIntoPlaylist(TrackId trackId, int playlistId, int position);
     // Inserts a list of tracks into playlist
     int insertTracksIntoPlaylist(const QList<TrackId>& trackIds, const int playlistId, int position);
+    // Remove all tracks from a playlist without deleting the playlist.
+    bool clearPlaylist(int playlistId);
     // Remove all tracks from the Auto-DJ Queue
     void clearAutoDJQueue();
     // Add a playlist to the Auto-DJ Queue
@@ -120,9 +149,10 @@ class PlaylistDAO : public QObject, public virtual DAO {
     void orderTracksByCurrPos(const int playlistId, QList<std::pair<TrackId, int>>& newOrder);
     // moved Track to a new position
     void moveTrack(const int playlistId,
-            const int oldPosition, const int newPosition);
+            const int oldPosition,
+            const int newPosition);
     // shuffles all tracks in the position List
-    void shuffleTracks(const int playlistId, const QList<int>& positions, const QHash<int,TrackId>& allIds);
+    void shuffleTracks(const int playlistId, const QList<int>& positions, const QHash<int, TrackId>& allIds);
     bool isTrackInPlaylist(TrackId trackId, const int playlistId) const;
 
     void getPlaylistsTrackIsIn(TrackId trackId, QSet<int>* playlistSet) const;
@@ -153,12 +183,12 @@ class PlaylistDAO : public QObject, public virtual DAO {
     void removeTracksFromPlaylistInner(int playlistId, int position);
     void removeTracksFromPlaylistByIdInner(int playlistId, TrackId trackId);
     void searchForDuplicateTrack(const int fromPosition,
-                                 const int toPosition,
-                                 TrackId trackID,
-                                 const int excludePosition,
-                                 const int otherTrackPosition,
-                                 const QHash<int,TrackId>* pTrackPositionIds,
-                                 int* pTrackDistance);
+            const int toPosition,
+            TrackId trackID,
+            const int excludePosition,
+            const int otherTrackPosition,
+            const QHash<int, TrackId>* pTrackPositionIds,
+            int* pTrackDistance);
     void populatePlaylistMembershipCache();
 
     QMultiHash<TrackId, int> m_playlistsTrackIsIn;

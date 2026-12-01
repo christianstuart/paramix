@@ -479,6 +479,7 @@ void CoreServices::initialize() {
     FontUtils::initializeFonts(resourcePath); // takes a long time
 
     emit initializationProgressUpdate(10, tr("database"));
+    MixxxDb::applyPendingRestore(pConfig->getSettingsPath());
     m_pDbConnectionPool = MixxxDb(pConfig).connectionPool();
     if (!m_pDbConnectionPool) {
         exit(-1);

@@ -206,6 +206,7 @@ class WTrackMenu : public QMenu {
     void slotPopulatePlaylistMenu();
     void slotPopulateCrateMenu();
     void addSelectionToNewCrate();
+    void slotAddToTagList();
 
     // Auto DJ
     void slotAddToAutoDJBottom();
@@ -221,6 +222,8 @@ class WTrackMenu : public QMenu {
     void slotHide();
     void slotUnhide();
     void slotPurge();
+    void slotRelocateTrack();
+    void slotAutoRelocateTracks();
 
   private:
     void closeEvent(QCloseEvent* event) override;
@@ -311,6 +314,7 @@ class WTrackMenu : public QMenu {
     parented_ptr<QMenu> m_pDeckMenu;
     parented_ptr<QMenu> m_pSamplerMenu;
     parented_ptr<QMenu> m_pPlaylistMenu;
+    parented_ptr<QAction> m_pAddToTagListAct;
     parented_ptr<QMenu> m_pCrateMenu;
     parented_ptr<QMenu> m_pMetadataMenu;
     parented_ptr<QMenu> m_pMetadataUpdateExternalCollectionsMenu;
@@ -353,6 +357,8 @@ class WTrackMenu : public QMenu {
 
     // Open file in default file browser
     parented_ptr<QAction> m_pFileBrowserAct;
+    parented_ptr<QAction> m_pRelocateAct;
+    parented_ptr<QAction> m_pAutoRelocateAct;
 
     // Select track in library
     parented_ptr<QAction> m_pSelectInLibraryAct;

@@ -17,6 +17,14 @@ class PlaylistTableModel final : public TrackSetTableModel {
     int getPlaylist() const {
         return m_iPlaylistId;
     }
+    /// Intelligent playlists are materialized by SmartPlaylistService. Their
+    /// rows are a cache, so adding and reordering them by hand is disabled.
+    void setSmartPlaylist(bool smart) {
+        m_smartPlaylist = smart;
+    }
+    bool isSmartPlaylist() const {
+        return m_smartPlaylist;
+    }
 
     bool appendTrack(TrackId trackId);
     void moveTrack(const QModelIndex& sourceIndex, const QModelIndex& destIndex) override;
@@ -54,5 +62,6 @@ class PlaylistTableModel final : public TrackSetTableModel {
 
     int m_iPlaylistId;
     bool m_keepHiddenTracks;
+    bool m_smartPlaylist = false;
     QHash<int, QString> m_searchTexts;
 };

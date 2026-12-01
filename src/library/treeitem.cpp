@@ -31,11 +31,12 @@ TreeItem::TreeItem(
         LibraryFeature* pFeature,
         QString label,
         QVariant data)
-    : m_pFeature(pFeature),
-      m_pParent(nullptr),
-      m_label(std::move(label)),
-      m_data(std::move(data)),
-      m_bold(false) {
+        : m_pFeature(pFeature),
+          m_pParent(nullptr),
+          m_label(std::move(label)),
+          m_data(std::move(data)),
+          m_bold(false),
+          m_kind(NodeKind::Generic) {
 }
 
 TreeItem::~TreeItem() {
@@ -92,6 +93,14 @@ TreeItem* TreeItem::appendChild(
     TreeItem* pRet = pNewChild.get();
     insertChild(m_children.size(), std::move(pNewChild));
     return pRet;
+}
+
+std::unique_ptr<TreeItem> TreeItem::takeChild(int row) {
+    DEBUG_ASSERT(row >= 0);
+    DEBUG_ASSERT(row < m_children.size());
+    TreeItem* pChild = m_children.takeAt(row);
+    pChild->m_pParent = nullptr;
+    return std::unique_ptr<TreeItem>(pChild);
 }
 
 void TreeItem::insertChildren(int row, std::vector<std::unique_ptr<TreeItem>>&& children) {

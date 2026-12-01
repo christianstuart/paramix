@@ -14,7 +14,7 @@ namespace {
 
 constexpr bool sDebug = false;
 
-}  // namespace
+} // namespace
 
 BaseTrackCache::BaseTrackCache(TrackCollection* pTrackCollection,
         QString tableName,
@@ -212,8 +212,8 @@ bool BaseTrackCache::updateIndexWithQuery(const QString& queryString) {
     while (query.next()) {
         TrackId trackId(query.value(idColumn));
 
-        //m_trackInfo[id] will insert a QVector<QVariant> into the
-        //m_trackInfo HashTable with the key "id"
+        // m_trackInfo[id] will insert a QVector<QVariant> into the
+        // m_trackInfo HashTable with the key "id"
         QVector<QVariant>& record = m_trackInfo[trackId];
         record.resize(numColumns);
 
@@ -239,7 +239,7 @@ void BaseTrackCache::buildIndex() {
     }
 
     QString queryString = QString("SELECT %1 FROM %2")
-            .arg(m_columnsJoined, m_tableName);
+                                  .arg(m_columnsJoined, m_tableName);
 
     if (sDebug) {
         qDebug() << this << "buildIndex query:" << queryString;
@@ -273,12 +273,12 @@ void BaseTrackCache::updateTracksInIndex(const QSet<TrackId>& trackIds) {
 
     QStringList idStrings;
     idStrings.reserve(trackIds.size());
-    for (const auto& trackId: trackIds) {
+    for (const auto& trackId : trackIds) {
         idStrings << trackId.toString();
     }
 
     QString queryString = QString("SELECT %1 FROM %2 WHERE %3 in (%4)")
-            .arg(m_columnsJoined, m_tableName, m_idColumn, idStrings.join(","));
+                                  .arg(m_columnsJoined, m_tableName, m_idColumn, idStrings.join(","));
 
     if (sDebug) {
         qDebug() << this << "updateTracksInIndex update query:" << queryString;
@@ -447,12 +447,12 @@ QVariant BaseTrackCache::data(TrackId trackId, int column) const {
 }
 
 void BaseTrackCache::filterAndSort(const QSet<TrackId>& trackIds,
-                                   const QString& searchQuery,
-                                   const QString& extraFilter,
-                                   const QString& orderByClause,
-                                   const QList<SortColumn>& sortColumns,
-                                   const int columnOffset,
-                                   QHash<TrackId, int>* trackToIndex) {
+        const QString& searchQuery,
+        const QString& extraFilter,
+        const QString& orderByClause,
+        const QList<SortColumn>& sortColumns,
+        const int columnOffset,
+        QHash<TrackId, int>* trackToIndex) {
     // Skip processing if there are no tracks to filter or sort.
     if (trackIds.size() == 0) {
         return;
@@ -477,20 +477,13 @@ void BaseTrackCache::filterAndSort(const QSet<TrackId>& trackIds,
         }
     }
 
-    // Note: don't use the extraFilter for m_pQueryParser->parseQuery(), just
-    // append it to searchQuery if not empty and let the parser construct
-    // a SQL query from it.
-    // The issue with the extraFilter is that the parser is assuming the input
-    // is a SQL string and creates a SqlNode from it, and the issue with that is
-    // that SqlNode::match(TrackPointer) always returns true -- which leads to
-    // false positive matches when we iterate over the dirty tracks below.
-    QString searchPlusExtraFilter = searchQuery;
-    if (!extraFilter.isEmpty()) {
-        searchPlusExtraFilter += ' ';
-        searchPlusExtraFilter += extraFilter;
-    }
+    // The extra filter is a SQL predicate, not search text. Passing it as the
+    // parser's SQL node keeps it out of the tokenized search query. SqlNode
+    // reports true for dirty tracks, so a dirty track stays visible until the
+    // next select; this is bounded to rows the cache already tracks.
+    const QString searchPlusExtraFilter = searchQuery;
     const std::unique_ptr<QueryNode> pQuery =
-            m_pQueryParser->parseQuery(searchPlusExtraFilter, QString());
+            m_pQueryParser->parseQuery(searchPlusExtraFilter, extraFilter);
 
     QString filter = pQuery->toSql();
     if (!filter.isEmpty()) {
@@ -498,12 +491,11 @@ void BaseTrackCache::filterAndSort(const QSet<TrackId>& trackIds,
     }
 
     QString queryString = QString("SELECT %1 FROM %2 %3 %4")
-            .arg(m_idColumn, m_tableName, filter, orderByClause);
+                                  .arg(m_idColumn, m_tableName, filter, orderByClause);
 
     if (sDebug) {
         qDebug() << this << "select() executing:" << queryString;
     }
-
     QSqlQuery query(m_database);
     // This causes a memory savings since QSqlCachedResult (what QtSQLite uses)
     // won't allocate a giant in-memory table that we won't use at all.
@@ -543,7 +535,9 @@ void BaseTrackCache::filterAndSort(const QSet<TrackId>& trackIds,
     // membership of tracks in either set, we must then insertion-sort the
     // missing tracks into the resulting index list.
 
-    if (!m_bIsCaching || dirtyTracks.isEmpty()) {
+    if (!m_bIsCaching || dirtyTracks.isEmpty() || !extraFilter.isEmpty()) {
+        // A SQL predicate cannot be evaluated against a TrackPointer here, so
+        // dirty-track reconciliation waits for the next select.
         return;
     }
 
@@ -619,7 +613,7 @@ int BaseTrackCache::findSortInsertionPoint(TrackPointer pTrack,
     if (sortColumns.isEmpty()) {
         return 0;
     }
-    for (const auto& sc: sortColumns) {
+    for (const auto& sc : sortColumns) {
         trackValues.append(getTrackValueForColumn(pTrack, sc.m_column - columnOffset));
     }
 
@@ -641,7 +635,7 @@ int BaseTrackCache::findSortInsertionPoint(TrackPointer pTrack,
         // only log it.
         if (!m_trackInfo.contains(otherTrackId)) {
             qDebug() << "WARNING: track" << otherTrackId << "was not in index";
-            //updateTrackInIndex(otherTrackId);
+            // updateTrackInIndex(otherTrackId);
         }
 
         int compare = 0;
@@ -706,9 +700,9 @@ int BaseTrackCache::compareColumnValues(int sortColumn,
         KeyUtils::KeyNotation keyNotation = m_columnCache.keyNotation();
 
         int key1 = KeyUtils::keyToCircleOfFifthsOrder(
-            KeyUtils::guessKeyFromText(val1.toString()), keyNotation);
+                KeyUtils::guessKeyFromText(val1.toString()), keyNotation);
         int key2 = KeyUtils::keyToCircleOfFifthsOrder(
-            KeyUtils::guessKeyFromText(val2.toString()), keyNotation);
+                KeyUtils::guessKeyFromText(val2.toString()), keyNotation);
         if (key1 > key2) {
             result = 1;
         } else if (key1 < key2) {

@@ -51,11 +51,22 @@ struct RekordboxTrackInfo {
     quint32 fileSize = 0;
     QString dateAdded;
     QString dateCreated;
+    QString releaseDate;
+    QString mixName;
+    bool hotCueAutoLoad = true;
 };
 
 struct RekordboxPlaylistInfo {
     QString name;
     QList<quint32> trackIds;
+    /// PDB tree identity. Zero means "assign sequentially" for callers that
+    /// only supply a flat list (the original test path).
+    quint32 id = 0;
+    quint32 parentId = 0;
+    quint32 sortOrder = 0;
+    bool isFolder = false;
+    /// The library playlist id, used only while the job loads tracks.
+    int dbId = -1;
 };
 
 /// Allocates the artist/album/genre/key ids and fills the playlist tree.
@@ -106,6 +117,9 @@ class RekordboxExportJob : public QThread {
     void jobProgress(int progress);
     void completed(int numTracks, int numPlaylists);
     void failed(const QString& message);
+    /// Files reused from the previous export, files copied, and newly written
+    /// artwork files. Emitted just before `completed`.
+    void syncSummary(int reusedTracks, int copiedTracks, int artworkFiles);
 
   public slots:
     void slotCancel();
@@ -118,7 +132,7 @@ class RekordboxExportJob : public QThread {
 
   private:
     QList<TrackRef> m_trackRefs;
-    QList<QPair<int, QString>> m_playlistIdsAndNames;
+    QList<RekordboxPlaylistInfo> m_playlists;
     TrackPointer m_pLastLoadedTrack;
     std::unique_ptr<Waveform> m_pLastLoadedWaveform;
     QList<TrackId> m_lastLoadedPlaylistTrackIds;

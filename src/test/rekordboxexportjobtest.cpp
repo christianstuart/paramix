@@ -114,6 +114,46 @@ TEST(RekordboxExportJob, BuildsPdbTablesAndPlaylists) {
     EXPECT_EQ(QStringLiteral("2026-11-20"), library.property.createdDate);
 }
 
+TEST(RekordboxExportJob, BuildsFolderAndPlaylistTree) {
+    RekordboxPlaylistInfo folder;
+    folder.name = QStringLiteral("Sets");
+    folder.id = 1;
+    folder.sortOrder = 0;
+    folder.isFolder = true;
+
+    RekordboxPlaylistInfo childFolder;
+    childFolder.name = QStringLiteral("Warmup");
+    childFolder.id = 2;
+    childFolder.parentId = 1;
+    childFolder.sortOrder = 0;
+    childFolder.isFolder = true;
+
+    RekordboxPlaylistInfo playlist;
+    playlist.name = QStringLiteral("Set A");
+    playlist.id = 3;
+    playlist.parentId = 2;
+    playlist.sortOrder = 0;
+    playlist.trackIds = {1};
+
+    QVector<RekordboxTrackInfo> tracks;
+    tracks.append(makeTrack(1, {}, {}, {}, {}, {}));
+    const PdbLibrary library = buildPdbLibrary(tracks,
+            {folder, childFolder, playlist},
+            QStringLiteral("PARAMIX"),
+            QDate(2026, 11, 20));
+
+    ASSERT_EQ(3, library.playlists.size());
+    EXPECT_TRUE(library.playlists.at(0).isFolder);
+    EXPECT_EQ(1u, library.playlists.at(0).id);
+    EXPECT_EQ(0u, library.playlists.at(0).parentId);
+    EXPECT_TRUE(library.playlists.at(1).isFolder);
+    EXPECT_EQ(1u, library.playlists.at(1).parentId);
+    EXPECT_FALSE(library.playlists.at(2).isFolder);
+    EXPECT_EQ(2u, library.playlists.at(2).parentId);
+    ASSERT_EQ(1, library.entries.size());
+    EXPECT_EQ(3u, library.entries.first().playlistId);
+}
+
 } // namespace
 } // namespace rekordbox
 } // namespace mixxx

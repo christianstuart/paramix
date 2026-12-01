@@ -9,6 +9,7 @@
 #include <QVariant>
 #include <QVector>
 
+#include "library/basesqltablemodel.h"
 #include "library/basetracktablemodel.h"
 #include "library/browse/browsetablemodel.h"
 #include "library/columncache.h"
@@ -38,6 +39,11 @@ const QHash<int, QByteArray> kRoleNames = {
         {QmlLibraryTrackListModel::FileURL, "file_url"},
         {QmlLibraryTrackListModel::CoverArt, "cover_art"},
         {QmlLibraryTrackListModel::HasStems, "has_stems"},
+        {QmlLibraryTrackListModel::Rating, "rating"},
+        {QmlLibraryTrackListModel::Color, "color"},
+        {QmlLibraryTrackListModel::Played, "played"},
+        {QmlLibraryTrackListModel::LastPlayedAt, "last_played_at"},
+        {QmlLibraryTrackListModel::DateAdded, "date_added"},
 };
 
 QColor colorFromRgbCode(double colorValue) {
@@ -366,6 +372,38 @@ QVariant QmlLibraryTrackListModel::data(const QModelIndex& proxyIndex, int role)
         return QVariant::fromValue(pColumn->delegate());
         break;
     }
+    if (role == Rating || role == Color || role == Played ||
+            role == LastPlayedAt || role == DateAdded) {
+        ColumnCache::Column column = ColumnCache::COLUMN_LIBRARYTABLE_INVALID;
+        switch (role) {
+        case Rating:
+            column = ColumnCache::COLUMN_LIBRARYTABLE_RATING;
+            break;
+        case Color:
+            column = ColumnCache::COLUMN_LIBRARYTABLE_COLOR;
+            break;
+        case Played:
+            column = ColumnCache::COLUMN_LIBRARYTABLE_TIMESPLAYED;
+            break;
+        case LastPlayedAt:
+            column = ColumnCache::COLUMN_LIBRARYTABLE_LAST_PLAYED_AT;
+            break;
+        case DateAdded:
+            column = ColumnCache::COLUMN_LIBRARYTABLE_DATETIMEADDED;
+            break;
+        default:
+            break;
+        }
+        const int sourceColumn = pTrackTableModel
+                ? pTrackTableModel->fieldIndex(column)
+                : -1;
+        if (sourceColumn < 0) {
+            return {};
+        }
+        return QIdentityProxyModel::data(
+                proxyIndex.siblingAtColumn(sourceColumn),
+                Qt::DisplayRole);
+    }
     if (pColumn->columnIdx() < 0) {
         // Use proxyIndex.column()
         return QIdentityProxyModel::data(proxyIndex, role);
@@ -412,6 +450,19 @@ QUrl QmlLibraryTrackListModel::getUrl(int row) const {
         return {};
     }
     return pTrackModel->getTrackUrl(sourceModel()->index(row, 0));
+}
+
+QString QmlLibraryTrackListModel::getTrackId(int row) const {
+    auto* const pTrackModel = dynamic_cast<TrackModel*>(sourceModel());
+    if (pTrackModel == nullptr) {
+        return QString();
+    }
+    const QModelIndex index = this->index(row, 0);
+    if (!index.isValid()) {
+        return QString();
+    }
+    return pTrackModel->getTrackId(QIdentityProxyModel::mapToSource(index))
+            .toString();
 }
 
 QUrl QmlLibraryTrackListModel::getCoverArtUrl(int row) const {
@@ -488,6 +539,104 @@ void QmlLibraryTrackListModel::search(const QString& searchText) {
     }
     pTrackModel->search(searchText);
     emit searchRequested(searchText);
+}
+
+void QmlLibraryTrackListModel::applyTrackFilter(double bpmMin,
+        double bpmMax,
+        const QString& key,
+        int minRating,
+        int colorId,
+        const QVariantList& tagIds) {
+    auto* const pModel = qobject_cast<BaseSqlTableModel*>(sourceModel());
+    if (pModel == nullptr) {
+        return;
+    }
+    QStringList clauses;
+    if (bpmMin > 0.0) {
+        clauses.append(QStringLiteral("bpm >= %1")
+                        .arg(QString::number(bpmMin, 'f', 3)));
+    }
+    if (bpmMax > 0.0) {
+        clauses.append(QStringLiteral("bpm <= %1")
+                        .arg(QString::number(bpmMax, 'f', 3)));
+    }
+    if (!key.trimmed().isEmpty()) {
+        QString escaped = key.trimmed();
+        escaped.replace(QLatin1Char('\''), QStringLiteral("''"));
+        clauses.append(QStringLiteral("key = '%1'").arg(escaped));
+    }
+    if (minRating > 0) {
+        clauses.append(QStringLiteral("rating >= %1").arg(minRating));
+    }
+    if (colorId >= 0) {
+        clauses.append(QStringLiteral("COALESCE(color, 0) = %1")
+                        .arg(colorId));
+    }
+    QStringList tagIdStrings;
+    for (const QVariant& tagId : tagIds) {
+        bool ok = false;
+        const int id = tagId.toInt(&ok);
+        if (ok && id > 0) {
+            tagIdStrings.append(QString::number(id));
+        }
+    }
+    if (!tagIdStrings.isEmpty()) {
+        clauses.append(QStringLiteral(
+                "EXISTS (SELECT 1 FROM TrackMyTag "
+                "WHERE TrackMyTag.track_id = id "
+                "AND TrackMyTag.tag_id IN (%1))")
+                        .arg(tagIdStrings.join(QLatin1Char(','))));
+    }
+    pModel->setExtraFilter(clauses.join(QStringLiteral(" AND ")));
+    pModel->select();
+}
+
+void QmlLibraryTrackListModel::clearTrackFilter() {
+    auto* const pModel = qobject_cast<BaseSqlTableModel*>(sourceModel());
+    if (pModel == nullptr) {
+        return;
+    }
+    pModel->setExtraFilter(QString());
+    pModel->select();
+}
+
+bool QmlLibraryTrackListModel::setCellValue(int row,
+        int column,
+        const QString& value) {
+    if (row < 0 || column < 0 || column >= m_columns.size()) {
+        return false;
+    }
+    QmlTrackProxy* pTrack = getTrack(row);
+    if (pTrack == nullptr) {
+        return false;
+    }
+    const QString key = m_columns.at(column)->key();
+    if (key == QLatin1String("title")) {
+        pTrack->setTitle(value);
+    } else if (key == QLatin1String("artist")) {
+        pTrack->setArtist(value);
+    } else if (key == QLatin1String("album")) {
+        pTrack->setAlbum(value);
+    } else if (key == QLatin1String("albumartist")) {
+        pTrack->setAlbumArtist(value);
+    } else if (key == QLatin1String("composer")) {
+        pTrack->setComposer(value);
+    } else if (key == QLatin1String("grouping")) {
+        pTrack->setGrouping(value);
+    } else if (key == QLatin1String("comment")) {
+        pTrack->setComment(value);
+    } else if (key == QLatin1String("year")) {
+        pTrack->setYear(value);
+    } else if (key == QLatin1String("tracknumber")) {
+        pTrack->setTrackNumber(value);
+    } else if (key == QLatin1String("key")) {
+        pTrack->setKeyText(value);
+    } else if (key == QLatin1String("bpm")) {
+        pTrack->internal()->trySetBpm(value.toDouble());
+    } else {
+        return false;
+    }
+    return true;
 }
 
 void QmlLibraryTrackListModel::sort(int column, Qt::SortOrder order) {

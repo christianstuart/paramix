@@ -6,6 +6,7 @@
 #include "track/keys.h"
 #include "track/keyutils.h"
 #include "track/playcounter.h"
+#include "track/rekordboxtrackmetadata.h"
 #include "track/trackid.h"
 #include "track/trackmetadata.h"
 #include "util/color/rgbcolor.h"
@@ -48,6 +49,10 @@ class TrackRecord final {
     MIXXX_DECL_PROPERTY(QDateTime, sourceSynchronizedAt, SourceSynchronizedAt)
 
     MIXXX_DECL_PROPERTY(CoverInfoRelative, coverInfo, CoverInfo)
+
+    /// Fields rekordbox knows about that are not part of the file-tag
+    /// metadata model.
+    MIXXX_DECL_PROPERTY(RekordboxTrackMetadata, rekordboxMetadata, RekordboxMetadata)
 
     MIXXX_DECL_PROPERTY(QDateTime, dateAdded, DateAdded)
     MIXXX_DECL_PROPERTY(QString, fileType, FileType)

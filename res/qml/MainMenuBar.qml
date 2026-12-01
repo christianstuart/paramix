@@ -54,6 +54,24 @@ MenuBar {
         MenuItem {
             action: root.actions.libraryExport
         }
+        MenuItem {
+            action: root.actions.libraryExportXml
+        }
+        MenuItem {
+            action: root.actions.libraryImportXml
+        }
+        MenuItem {
+            action: root.actions.libraryMissingFiles
+        }
+        MenuItem {
+            action: root.actions.libraryDuplicates
+        }
+        MenuItem {
+            action: root.actions.libraryProfiles
+        }
+        MenuItem {
+            action: root.actions.libraryBackups
+        }
         MenuSeparator {
         }
         MenuItem {

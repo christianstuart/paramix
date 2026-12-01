@@ -71,6 +71,22 @@ class Track : public QObject {
     Q_PROPERTY(QString trackTotal READ getTrackTotal WRITE setTrackTotal NOTIFY trackTotalChanged)
     Q_PROPERTY(int timesPlayed READ getTimesPlayed NOTIFY timesPlayedChanged)
     Q_PROPERTY(QString comment READ getComment WRITE setComment NOTIFY commentChanged)
+    Q_PROPERTY(QString label READ getLabel WRITE setLabel NOTIFY labelChanged)
+    Q_PROPERTY(QString originalArtist READ getOriginalArtist WRITE setOriginalArtist
+                    NOTIFY originalArtistChanged)
+    Q_PROPERTY(QString remixer READ getRemixer WRITE setRemixer NOTIFY remixerChanged)
+    Q_PROPERTY(QString lyricist READ getLyricist WRITE setLyricist NOTIFY lyricistChanged)
+    Q_PROPERTY(QString mixName READ getMixName WRITE setMixName NOTIFY mixNameChanged)
+    Q_PROPERTY(QString discNumber READ getDiscNumber WRITE setDiscNumber
+                    NOTIFY discNumberChanged)
+    Q_PROPERTY(QString releaseDate READ getReleaseDate WRITE setReleaseDate
+                    NOTIFY releaseDateChanged)
+    Q_PROPERTY(QString message READ getMessage WRITE setMessage NOTIFY messageChanged)
+    Q_PROPERTY(bool publish READ getPublish WRITE setPublish NOTIFY publishChanged)
+    Q_PROPERTY(bool hotcueAutoload READ getHotcueAutoload WRITE setHotcueAutoload
+                    NOTIFY hotcueAutoloadChanged)
+    Q_PROPERTY(QDateTime fileCreated READ getFileCreated WRITE setFileCreated
+                    NOTIFY fileCreatedChanged)
     Q_PROPERTY(double bpm READ getBpm NOTIFY bpmChanged)
     Q_PROPERTY(QString bpmText READ getBpmText STORED false NOTIFY bpmChanged)
     Q_PROPERTY(QString keyText READ getKeyText WRITE setKeyText NOTIFY keyChanged)
@@ -212,6 +228,30 @@ class Track : public QObject {
     void setComposer(const QString&);
     QString getGrouping() const;
     void setGrouping(const QString&);
+
+    // Rekordbox-only metadata, stored in the library database.
+    QString getLabel() const;
+    void setLabel(const QString&);
+    QString getOriginalArtist() const;
+    void setOriginalArtist(const QString&);
+    QString getRemixer() const;
+    void setRemixer(const QString&);
+    QString getLyricist() const;
+    void setLyricist(const QString&);
+    QString getMixName() const;
+    void setMixName(const QString&);
+    QString getDiscNumber() const;
+    void setDiscNumber(const QString&);
+    QString getReleaseDate() const;
+    void setReleaseDate(const QString&);
+    QString getMessage() const;
+    void setMessage(const QString&);
+    bool getPublish() const;
+    void setPublish(bool publish);
+    bool getHotcueAutoload() const;
+    void setHotcueAutoload(bool autoload);
+    QDateTime getFileCreated() const;
+    void setFileCreated(const QDateTime& fileCreated);
 
     // Return track number/total
     QString getTrackNumber() const;
@@ -484,6 +524,17 @@ class Track : public QObject {
     void trackNumberChanged(const QString&);
     void trackTotalChanged(const QString&);
     void commentChanged(const QString&);
+    void labelChanged(const QString&);
+    void originalArtistChanged(const QString&);
+    void remixerChanged(const QString&);
+    void lyricistChanged(const QString&);
+    void mixNameChanged(const QString&);
+    void discNumberChanged(const QString&);
+    void releaseDateChanged(const QString&);
+    void messageChanged(const QString&);
+    void publishChanged(bool);
+    void hotcueAutoloadChanged(bool);
+    void fileCreatedChanged(const QDateTime&);
     void bpmChanged();
     void bpmLockChanged(bool locked);
     void keyChanged();

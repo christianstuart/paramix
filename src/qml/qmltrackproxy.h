@@ -1,5 +1,6 @@
 #pragma once
 #include <QColor>
+#include <QDateTime>
 #include <QObject>
 #include <QPointer>
 #include <QQmlEngine>
@@ -34,6 +35,22 @@ class QmlTrackProxy : public QObject {
                     NOTIFY trackNumberChanged)
     Q_PROPERTY(QString trackTotal READ getTrackTotal WRITE setTrackTotal NOTIFY trackTotalChanged)
     Q_PROPERTY(QString comment READ getComment WRITE setComment NOTIFY commentChanged)
+    Q_PROPERTY(QString label READ getLabel WRITE setLabel NOTIFY labelChanged)
+    Q_PROPERTY(QString originalArtist READ getOriginalArtist WRITE setOriginalArtist
+                    NOTIFY originalArtistChanged)
+    Q_PROPERTY(QString remixer READ getRemixer WRITE setRemixer NOTIFY remixerChanged)
+    Q_PROPERTY(QString lyricist READ getLyricist WRITE setLyricist NOTIFY lyricistChanged)
+    Q_PROPERTY(QString mixName READ getMixName WRITE setMixName NOTIFY mixNameChanged)
+    Q_PROPERTY(QString discNumber READ getDiscNumber WRITE setDiscNumber
+                    NOTIFY discNumberChanged)
+    Q_PROPERTY(QString releaseDate READ getReleaseDate WRITE setReleaseDate
+                    NOTIFY releaseDateChanged)
+    Q_PROPERTY(QString message READ getMessage WRITE setMessage NOTIFY messageChanged)
+    Q_PROPERTY(bool publish READ getPublish WRITE setPublish NOTIFY publishChanged)
+    Q_PROPERTY(bool hotcueAutoload READ getHotcueAutoload WRITE setHotcueAutoload
+                    NOTIFY hotcueAutoloadChanged)
+    Q_PROPERTY(QDateTime fileCreated READ getFileCreated WRITE setFileCreated
+                    NOTIFY fileCreatedChanged)
     Q_PROPERTY(QString keyText READ getKeyText WRITE setKeyText NOTIFY keyTextChanged)
     Q_PROPERTY(QColor color READ getColor WRITE setColor NOTIFY colorChanged)
     Q_PROPERTY(double duration READ getDuration NOTIFY durationChanged)
@@ -65,6 +82,17 @@ class QmlTrackProxy : public QObject {
     QString getTrackNumber() const;
     QString getTrackTotal() const;
     QString getComment() const;
+    QString getLabel() const;
+    QString getOriginalArtist() const;
+    QString getRemixer() const;
+    QString getLyricist() const;
+    QString getMixName() const;
+    QString getDiscNumber() const;
+    QString getReleaseDate() const;
+    QString getMessage() const;
+    bool getPublish() const;
+    bool getHotcueAutoload() const;
+    QDateTime getFileCreated() const;
     QString getKeyText() const;
     QColor getColor() const;
     double getDuration() const;
@@ -108,6 +136,17 @@ class QmlTrackProxy : public QObject {
     void setTrackNumber(const QString& trackNumber);
     void setTrackTotal(const QString& trackTotal);
     void setComment(const QString& comment);
+    void setLabel(const QString& label);
+    void setOriginalArtist(const QString& originalArtist);
+    void setRemixer(const QString& remixer);
+    void setLyricist(const QString& lyricist);
+    void setMixName(const QString& mixName);
+    void setDiscNumber(const QString& discNumber);
+    void setReleaseDate(const QString& releaseDate);
+    void setMessage(const QString& message);
+    void setPublish(bool publish);
+    void setHotcueAutoload(bool hotcueAutoload);
+    void setFileCreated(const QDateTime& fileCreated);
     void setKeyText(const QString& keyText);
     void setColor(const QColor& color);
 
@@ -124,6 +163,17 @@ class QmlTrackProxy : public QObject {
     void trackNumberChanged();
     void trackTotalChanged();
     void commentChanged();
+    void labelChanged();
+    void originalArtistChanged();
+    void remixerChanged();
+    void lyricistChanged();
+    void mixNameChanged();
+    void discNumberChanged();
+    void releaseDateChanged();
+    void messageChanged();
+    void publishChanged();
+    void hotcueAutoloadChanged();
+    void fileCreatedChanged();
     void keyTextChanged();
     void colorChanged();
     void durationChanged();

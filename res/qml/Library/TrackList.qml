@@ -16,6 +16,11 @@ Rectangle {
     /// Row the context menu was last opened for. Used to restore a usable
     /// selection after an action changed the underlying model.
     property int contextRow: -1
+    property int focusedColumn: -1
+    property int editingRow: -1
+    property int editingColumn: -1
+    property bool infoVisible: false
+    property var currentTrack: null
     required property var model
     /// Sidebar proxy. Column order and visibility are shared by every source,
     /// so the header edits the sidebar, not just this view's model.
@@ -25,9 +30,11 @@ Rectangle {
     /// Gap under the pointer while a header is dragged; -1 when idle.
     property int columnDropSlot: -1
     property real columnDropX: 0
+    /// Larger rows with a sleeve in the browser list.
+    property bool artworkMode: false
     /// Rows are uniform, so keyboard paging and scrolling can be computed
     /// without a row height provider.
-    readonly property int rowHeight: 28
+    readonly property int rowHeight: artworkMode ? 84 : 28
     /// Capabilities are per model, not per cell. Resolve them once here
     /// instead of invoking the model from every delegate.
     readonly property var capabilities: model ? model.getCapabilities() : Mixxx.LibraryTrackListModel.Capability.None
@@ -74,6 +81,7 @@ Rectangle {
         } else {
             view.selectionModel.selectSingleton(row);
         }
+        root.currentTrack = root.model ? root.model.getTrack(row) : null;
     }
     function hasSelectionModifier(modifiers) {
         return (modifiers & (Qt.ShiftModifier | Qt.ControlModifier | Qt.MetaModifier)) !== 0;
@@ -107,10 +115,49 @@ Rectangle {
         if (root.suppressPlainSelect)
             return;
         view.selectionModel.selectSingleton(row);
+        root.currentTrack = root.model ? root.model.getTrack(row) : null;
     }
     function showDropMessage(message) {
         dropMessage.text = message;
         dropMessageTimer.restart();
+    }
+    function editableColumn(column) {
+        const columns = root.model ? root.model.columns : null;
+        if (!columns || column < 0 || column >= columns.length)
+            return false;
+        switch (columns[column].key) {
+        case "title":
+        case "artist":
+        case "album":
+        case "albumartist":
+        case "composer":
+        case "grouping":
+        case "comment":
+        case "year":
+        case "tracknumber":
+        case "bpm":
+        case "key":
+            return true;
+        default:
+            return false;
+        }
+    }
+    function beginEdit(row, column) {
+        if (row < 0 || !root.editableColumn(column))
+            return;
+        root.editingRow = row;
+        root.editingColumn = column;
+    }
+    function commitEdit(value) {
+        if (root.editingRow < 0 || root.editingColumn < 0)
+            return;
+        root.model.setCellValue(root.editingRow, root.editingColumn, value);
+        root.editingRow = -1;
+        root.editingColumn = -1;
+    }
+    function cancelEdit() {
+        root.editingRow = -1;
+        root.editingColumn = -1;
     }
     function showTrackMenu(row, position) {
         view.forceActiveFocus();
@@ -275,6 +322,44 @@ Rectangle {
             color: Theme.topHighlight
             height: 1
         }
+    }
+    Button {
+        id: artworkToggle
+
+        Accessible.name: root.artworkMode ? qsTr("Show compact track rows")
+                                          : qsTr("Show artwork track rows")
+        anchors.right: infoToggle.left
+        anchors.rightMargin: Theme.space1
+        anchors.top: parent.top
+        anchors.topMargin: 4
+        flat: true
+        font.family: Theme.fontFamily
+        font.pixelSize: Theme.fontSizeXs
+        height: 24
+        text: root.artworkMode ? qsTr("Compact") : qsTr("Artwork")
+        width: 72
+        z: 30
+
+        onClicked: root.artworkMode = !root.artworkMode
+    }
+    Button {
+        id: infoToggle
+
+        Accessible.name: root.infoVisible ? qsTr("Hide track information")
+                                          : qsTr("Show track information")
+        anchors.right: parent.right
+        anchors.rightMargin: Theme.space1
+        anchors.top: parent.top
+        anchors.topMargin: 4
+        flat: true
+        font.family: Theme.fontFamily
+        font.pixelSize: Theme.fontSizeXs
+        height: 24
+        text: root.infoVisible ? qsTr("Hide Info") : qsTr("Info")
+        width: 72
+        z: 30
+
+        onClicked: root.infoVisible = !root.infoVisible
     }
     HorizontalHeaderView {
         id: horizontalHeader
@@ -578,6 +663,49 @@ Rectangle {
                 //         Mixxx.Library.analyze(track)
                 {}
             }
+            // Inline editor. F2 opens the focused cell; Enter commits and
+            // Escape restores the old value.
+            Loader {
+                id: inlineEditor
+
+                active: root.editingRow === item.row && root.editingColumn === item.column
+                anchors.fill: parent
+                z: 3
+
+                sourceComponent: Component {
+                    TextField {
+                        anchors.fill: parent
+                        color: Theme.textPrimary
+                        font.family: Theme.fontFamily
+                        font.pixelSize: Theme.fontSizeMd
+                        leftPadding: Theme.space1
+                        rightPadding: Theme.space1
+                        selectByMouse: true
+                        text: item.display
+
+                        background: Rectangle {
+                            border.color: Theme.accent
+                            border.width: 1
+                            color: Theme.surface2
+                        }
+                        Component.onCompleted: {
+                            forceActiveFocus();
+                            selectAll();
+                        }
+                        onAccepted: root.commitEdit(text)
+                        onEditingFinished: {
+                            if (root.editingRow === item.row &&
+                                    root.editingColumn === item.column) {
+                                root.commitEdit(text);
+                            }
+                        }
+                        Keys.onEscapePressed: event => {
+                            root.cancelEdit();
+                            event.accepted = true;
+                        }
+                    }
+                }
+            }
             // One decorative badge per row, in the left gutter of the title
             // column. No pointer handlers, so row clicks/drags are unaffected.
             // Instantiate it only for rows that actually have stems; a Repeater
@@ -635,6 +763,7 @@ Rectangle {
                     if (button === Qt.RightButton) {
                         root.showTrackMenu(item.row, item.mapToItem(root, rowTapHandler.point.position));
                     } else if (button === Qt.LeftButton) {
+                        root.focusedColumn = item.column;
                         root.handleRowClick(item.row, item.pressModifiers);
                     }
                 }
@@ -815,6 +944,11 @@ Rectangle {
             case Qt.Key_Escape:
                 selection.clearSelectionAndCurrent();
                 break;
+            case Qt.Key_F2:
+                root.beginEdit(selection.currentRow(),
+                        root.focusedColumn >= 0 ? root.focusedColumn
+                                                : root.titleColumnIndex);
+                break;
             case Qt.Key_Return:
             case Qt.Key_Enter:
                 if ((event.modifiers & (Qt.ControlModifier | Qt.MetaModifier)) !== 0) {
@@ -912,8 +1046,21 @@ Rectangle {
 
         target: Mixxx.LibraryTrackMenu
     }
+    Connections {
+        function onCurrentChanged(current, previous) {
+            if (current && current.row !== undefined)
+                root.currentTrack = root.model ? root.model.getTrack(current.row) : null;
+        }
+
+        target: view.selectionModel
+    }
     LibraryComponent.TrackMenu {
         id: trackMenu
+
+        myTagDialog: myTagDialog
+    }
+    LibraryComponent.MyTagDialog {
+        id: myTagDialog
     }
     // One drag preview for the whole list. It used to be instantiated in every
     // cell (a hidden rectangle, two labels and a layout), which added several

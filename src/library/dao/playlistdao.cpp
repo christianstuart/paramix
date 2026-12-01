@@ -1,6 +1,8 @@
 #include "library/dao/playlistdao.h"
 
 #include <QRandomGenerator>
+#include <QSqlQuery>
+#include <QVariant>
 #include <QtDebug>
 
 #include "library/autodj/autodjprocessor.h"
@@ -47,39 +49,30 @@ void PlaylistDAO::populatePlaylistMembershipCache() {
     }
 }
 
-int PlaylistDAO::createPlaylist(const QString& name, const HiddenType hidden) {
-    //qDebug() << "PlaylistDAO::createPlaylist"
-    //         << QThread::currentThread()
-    //         << m_database.connectionName();
-    // Start the transaction
+int PlaylistDAO::createPlaylist(const QString& name, const HiddenType hidden, int folderId) {
+    // qDebug() << "PlaylistDAO::createPlaylist"
+    //          << QThread::currentThread()
+    //          << m_database.connectionName();
+    //  Start the transaction
     ScopedTransaction transaction(m_database);
 
-    // Find out the highest position for the existing playlists so we know what
-    // position this playlist should have.
+    // Find the next free sibling position among the folder's playlists and
+    // folders so both kinds share one order.
+    const int position = getNextPositionInFolder(folderId);
+
+    // qDebug() << "Inserting playlist" << name << "at position" << position;
+
     QSqlQuery query(m_database);
     query.prepare(QStringLiteral(
-            "SELECT max(position) as posmax FROM Playlists"));
-
-    if (!query.exec()) {
-        LOG_FAILED_QUERY(query);
-        return kInvalidPlaylistId;
-    }
-
-    //Get the id of the last playlist.
-    int position = 0;
-    if (query.next()) {
-        position = query.value(query.record().indexOf("posmax")).toInt();
-        position++; // Append after the last playlist.
-    }
-
-    //qDebug() << "Inserting playlist" << name << "at position" << position;
-
-    query.prepare(QStringLiteral(
-            "INSERT INTO Playlists (name, position, hidden, date_created, date_modified) "
-            "VALUES (:name, :position, :hidden,  CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)"));
+            "INSERT INTO Playlists "
+            "(name, position, hidden, folder_id, date_created, date_modified) "
+            "VALUES (:name, :position, :hidden, :folder_id, "
+            "CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)"));
     query.bindValue(":name", name);
     query.bindValue(":position", position);
     query.bindValue(":hidden", static_cast<int>(hidden));
+    query.bindValue(":folder_id",
+            folderId == kInvalidPlaylistId ? QVariant() : QVariant(folderId));
 
     if (!query.exec()) {
         LOG_FAILED_QUERY(query);
@@ -110,7 +103,7 @@ int PlaylistDAO::createUniquePlaylist(QString* pName, const HiddenType hidden) {
 }
 
 QString PlaylistDAO::getPlaylistName(const int playlistId) const {
-    //qDebug() << "PlaylistDAO::getPlaylistName" << QThread::currentThread() << m_database.connectionName();
+    // qDebug() << "PlaylistDAO::getPlaylistName" << QThread::currentThread() << m_database.connectionName();
 
     QSqlQuery query(m_database);
     query.prepare(QStringLiteral(
@@ -177,7 +170,7 @@ QList<TrackId> PlaylistDAO::getAutoDJTrackIds() const {
 }
 
 int PlaylistDAO::getPlaylistIdFromName(const QString& name) const {
-    //qDebug() << "PlaylistDAO::getPlaylistIdFromName" << QThread::currentThread() << m_database.connectionName();
+    // qDebug() << "PlaylistDAO::getPlaylistIdFromName" << QThread::currentThread() << m_database.connectionName();
 
     QSqlQuery query(m_database);
     query.prepare(QStringLiteral(
@@ -193,8 +186,187 @@ int PlaylistDAO::getPlaylistIdFromName(const QString& name) const {
     return kInvalidPlaylistId;
 }
 
+int PlaylistDAO::getPlaylistIdFromName(const QString& name, int folderId) const {
+    QSqlQuery query(m_database);
+    query.prepare(QStringLiteral(
+            "SELECT id FROM Playlists "
+            "WHERE name = :name AND "
+            "((:folder_id IS NULL AND folder_id IS NULL) OR folder_id = :folder_id)"));
+    query.bindValue(QStringLiteral(":name"), name);
+    query.bindValue(QStringLiteral(":folder_id"),
+            folderId == kInvalidPlaylistId ? QVariant() : QVariant(folderId));
+    if (query.exec() && query.next()) {
+        return query.value(0).toInt();
+    }
+    if (query.lastError().isValid()) {
+        LOG_FAILED_QUERY(query);
+    }
+    return kInvalidPlaylistId;
+}
+
+int PlaylistDAO::getFolderId(int playlistId) const {
+    QSqlQuery query(m_database);
+    query.prepare(QStringLiteral(
+            "SELECT folder_id FROM Playlists WHERE id = :id"));
+    query.bindValue(QStringLiteral(":id"), playlistId);
+    if (!query.exec() || !query.next()) {
+        if (query.lastError().isValid()) {
+            LOG_FAILED_QUERY(query);
+        }
+        return kInvalidPlaylistId;
+    }
+    const QVariant folder = query.value(0);
+    return folder.isNull() ? kInvalidPlaylistId : folder.toInt();
+}
+
+bool PlaylistDAO::setFolderId(int playlistId, int folderId) {
+    QSqlQuery query(m_database);
+    query.prepare(QStringLiteral(
+            "UPDATE Playlists "
+            "SET folder_id = :folder_id, date_modified = CURRENT_TIMESTAMP "
+            "WHERE id = :id"));
+    query.bindValue(QStringLiteral(":folder_id"),
+            folderId == kInvalidPlaylistId ? QVariant() : QVariant(folderId));
+    query.bindValue(QStringLiteral(":id"), playlistId);
+    if (!query.exec()) {
+        LOG_FAILED_QUERY(query);
+        return false;
+    }
+    return query.numRowsAffected() > 0;
+}
+
+int PlaylistDAO::getNextPositionInFolder(int folderId) const {
+    int position = 0;
+    const QString folderColumn = QStringLiteral("folder_id");
+    const QString clause = folderId == kInvalidPlaylistId
+            ? QStringLiteral("%1 IS NULL").arg(folderColumn)
+            : QStringLiteral("%1 = %2").arg(folderColumn, QString::number(folderId));
+
+    QSqlQuery query(m_database);
+    query.prepare(QStringLiteral(
+            "SELECT MAX(position) FROM Playlists WHERE %1")
+                    .arg(clause));
+    if (query.exec() && query.next() && !query.value(0).isNull()) {
+        position = qMax(position, query.value(0).toInt() + 1);
+    } else if (query.lastError().isValid()) {
+        LOG_FAILED_QUERY(query);
+    }
+
+    const QString folderClause = folderId == kInvalidPlaylistId
+            ? QStringLiteral("parent_id IS NULL")
+            : QStringLiteral("parent_id = %1").arg(QString::number(folderId));
+    query.prepare(QStringLiteral(
+            "SELECT MAX(position) FROM PlaylistFolders WHERE %1")
+                    .arg(folderClause));
+    if (query.exec() && query.next() && !query.value(0).isNull()) {
+        position = qMax(position, query.value(0).toInt() + 1);
+    } else if (query.lastError().isValid()) {
+        LOG_FAILED_QUERY(query);
+    }
+    return position;
+}
+
+int PlaylistDAO::getPlaylistPosition(int playlistId) const {
+    QSqlQuery query(m_database);
+    query.prepare(QStringLiteral(
+            "SELECT position FROM Playlists WHERE id = :id"));
+    query.bindValue(QStringLiteral(":id"), playlistId);
+    if (!query.exec() || !query.next()) {
+        if (query.lastError().isValid()) {
+            LOG_FAILED_QUERY(query);
+        }
+        return 0;
+    }
+    return query.value(0).toInt();
+}
+
+bool PlaylistDAO::setPlaylistPosition(int playlistId, int position) {
+    QSqlQuery query(m_database);
+    query.prepare(QStringLiteral(
+            "UPDATE Playlists "
+            "SET position = :position, date_modified = CURRENT_TIMESTAMP "
+            "WHERE id = :id"));
+    query.bindValue(QStringLiteral(":position"), position);
+    query.bindValue(QStringLiteral(":id"), playlistId);
+    if (!query.exec()) {
+        LOG_FAILED_QUERY(query);
+        return false;
+    }
+    return query.numRowsAffected() > 0;
+}
+
+QList<int> PlaylistDAO::getPlaylistIdsInFolder(int folderId) const {
+    QList<int> ids;
+    QSqlQuery query(m_database);
+    const QString clause = folderId == kInvalidPlaylistId
+            ? QStringLiteral("folder_id IS NULL")
+            : QStringLiteral("folder_id = %1").arg(QString::number(folderId));
+    query.prepare(QStringLiteral(
+            "SELECT id FROM Playlists WHERE %1 "
+            "ORDER BY position, id")
+                    .arg(clause));
+    if (!query.exec()) {
+        LOG_FAILED_QUERY(query);
+        return ids;
+    }
+    while (query.next()) {
+        ids.append(query.value(0).toInt());
+    }
+    return ids;
+}
+
+QString PlaylistDAO::getSmartRule(int playlistId) const {
+    QSqlQuery query(m_database);
+    query.prepare(QStringLiteral(
+            "SELECT smart_rule FROM Playlists WHERE id = :id"));
+    query.bindValue(QStringLiteral(":id"), playlistId);
+    if (!query.exec()) {
+        LOG_FAILED_QUERY(query);
+        return QString();
+    }
+    return query.next() ? query.value(0).toString() : QString();
+}
+
+bool PlaylistDAO::setSmartRule(int playlistId, const QString& ruleXml) {
+    QSqlQuery query(m_database);
+    query.prepare(QStringLiteral(
+            "UPDATE Playlists SET smart_rule = :rule, "
+            "date_modified = CURRENT_TIMESTAMP WHERE id = :id"));
+    query.bindValue(QStringLiteral(":rule"),
+            ruleXml.isEmpty() ? QVariant() : QVariant(ruleXml));
+    query.bindValue(QStringLiteral(":id"), playlistId);
+    if (!query.exec()) {
+        LOG_FAILED_QUERY(query);
+        return false;
+    }
+    return query.numRowsAffected() > 0;
+}
+
+bool PlaylistDAO::isSmartPlaylist(int playlistId) const {
+    return !getSmartRule(playlistId).trimmed().isEmpty();
+}
+
+QList<int> PlaylistDAO::getSmartPlaylistIds() const {
+    QList<int> ids;
+    QSqlQuery query(m_database);
+    query.prepare(QStringLiteral(
+            "SELECT id FROM Playlists "
+            "WHERE hidden = :hidden AND smart_rule IS NOT NULL "
+            "AND smart_rule <> '' ORDER BY id"));
+    query.bindValue(QStringLiteral(":hidden"),
+            static_cast<int>(PLHT_NOT_HIDDEN));
+    if (!query.exec()) {
+        LOG_FAILED_QUERY(query);
+        return ids;
+    }
+    while (query.next()) {
+        ids.append(query.value(0).toInt());
+    }
+    return ids;
+}
+
 void PlaylistDAO::deletePlaylist(const int playlistId) {
-    //qDebug() << "PlaylistDAO::deletePlaylist" << QThread::currentThread() << m_database.connectionName();
+    // qDebug() << "PlaylistDAO::deletePlaylist" << QThread::currentThread() << m_database.connectionName();
     ScopedTransaction transaction(m_database);
 
     QSet<TrackId> playedTrackIds;
@@ -231,7 +403,7 @@ void PlaylistDAO::deletePlaylist(const int playlistId) {
     }
 
     transaction.commit();
-    //TODO: Crap, we need to shuffle the positions of all the playlists?
+    // TODO: Crap, we need to shuffle the positions of all the playlists?
 
     for (auto it = m_playlistsTrackIsIn.constBegin();
             it != m_playlistsTrackIsIn.constEnd();) {
@@ -449,7 +621,7 @@ int PlaylistDAO::setPlaylistsLocked(const QSet<int>& playlistIds, const bool loc
     QSqlQuery query(m_database);
     query.prepare(QStringLiteral(
             "UPDATE Playlists SET locked = :lock WHERE id IN (%1)")
-                          .arg(idsString));
+                    .arg(idsString));
     // SQLite3 doesn't support boolean value. Using integer instead.
     int iLock = lock ? 1 : 0;
     query.bindValue(":lock", iLock);
@@ -531,7 +703,7 @@ bool PlaylistDAO::appendTracksToPlaylist(const QList<TrackId>& trackIds, const i
     // Append after the last song. If no songs or a failed query then 0 becomes 1.
     ++position;
 
-    //Insert the song into the PlaylistTracks table
+    // Insert the song into the PlaylistTracks table
     QSqlQuery query(m_database);
     query.prepare(QStringLiteral(
             "INSERT INTO PlaylistTracks (playlist_id, track_id, position, pl_datetime_added)"
@@ -586,8 +758,8 @@ unsigned int PlaylistDAO::playlistCount() const {
 }
 
 QList<QPair<int, QString>> PlaylistDAO::getPlaylists(const HiddenType hidden) const {
-    //qDebug() << "PlaylistDAO::getPlaylists(hidden =" << hidden
-    //         << QThread::currentThread() << m_database.connectionName();
+    // qDebug() << "PlaylistDAO::getPlaylists(hidden =" << hidden
+    //          << QThread::currentThread() << m_database.connectionName();
 
     QSqlQuery query(m_database);
     query.prepare(
@@ -611,6 +783,37 @@ QList<QPair<int, QString>> PlaylistDAO::getPlaylists(const HiddenType hidden) co
     }
     return playlists;
 }
+int PlaylistDAO::getPlaylistIdByHiddenType(const HiddenType hidden) const {
+    QSqlQuery query(m_database);
+    query.prepare(QStringLiteral(
+            "SELECT id FROM Playlists WHERE hidden = :hidden ORDER BY id LIMIT 1"));
+    query.bindValue(QStringLiteral(":hidden"), static_cast<int>(hidden));
+    if (!query.exec()) {
+        LOG_FAILED_QUERY(query);
+        return kInvalidPlaylistId;
+    }
+    return query.next() ? query.value(0).toInt() : kInvalidPlaylistId;
+}
+
+bool PlaylistDAO::clearPlaylist(int playlistId) {
+    if (playlistId == kInvalidPlaylistId) {
+        return false;
+    }
+    ScopedTransaction transaction(m_database);
+    QSqlQuery query(m_database);
+    query.prepare(QStringLiteral(
+            "DELETE FROM PlaylistTracks WHERE playlist_id = :id"));
+    query.bindValue(QStringLiteral(":id"), playlistId);
+    if (!query.exec()) {
+        LOG_FAILED_QUERY(query);
+        return false;
+    }
+    transaction.commit();
+    emit tracksRemoved(QSet<int>{playlistId});
+    emit playlistContentChanged(QSet<int>{playlistId});
+    return true;
+}
+
 QList<QPair<int, QString>> PlaylistDAO::getUnlockedPlaylists(const HiddenType hidden) const {
     // qDebug() << "PlaylistDAO::getPlaylists(hidden =" << hidden
     //          << QThread::currentThread() << m_database.connectionName();
@@ -639,8 +842,8 @@ QList<QPair<int, QString>> PlaylistDAO::getUnlockedPlaylists(const HiddenType hi
 }
 
 int PlaylistDAO::getPlaylistId(const int index) const {
-    //qDebug() << "PlaylistDAO::getPlaylistId"
-    //         << QThread::currentThread() << m_database.connectionName();
+    // qDebug() << "PlaylistDAO::getPlaylistId"
+    //          << QThread::currentThread() << m_database.connectionName();
 
     QSqlQuery query(m_database);
     query.prepare(QStringLiteral(
@@ -777,8 +980,8 @@ void PlaylistDAO::removeTracksFromPlaylist(int playlistId, const QList<int>& pos
     auto sortedPositons = positions;
     std::sort(sortedPositons.begin(), sortedPositons.end(), std::greater<int>());
 
-    //qDebug() << "PlaylistDAO::removeTrackFromPlaylist"
-    //         << QThread::currentThread() << m_database.connectionName();
+    // qDebug() << "PlaylistDAO::removeTrackFromPlaylist"
+    //          << QThread::currentThread() << m_database.connectionName();
     ScopedTransaction transaction(m_database);
     for (const auto position : std::as_const(sortedPositons)) {
         removeTracksFromPlaylistInner(playlistId, position);
@@ -865,7 +1068,7 @@ bool PlaylistDAO::insertTrackIntoPlaylist(TrackId trackId, const int playlistId,
         return false;
     }
 
-    //Insert the song into the PlaylistTracks table
+    // Insert the song into the PlaylistTracks table
     query.prepare(QStringLiteral(
             "INSERT INTO PlaylistTracks (playlist_id, track_id, position, pl_datetime_added)"
             "VALUES (:playlist_id, :track_id, :position, CURRENT_TIMESTAMP)"));
@@ -964,7 +1167,7 @@ void PlaylistDAO::clearAutoDJQueue() {
 }
 
 void PlaylistDAO::addPlaylistToAutoDJQueue(const int playlistId, AutoDJSendLoc loc) {
-    //qDebug() << "Adding tracks from playlist " << playlistId << " to the Auto-DJ Queue";
+    // qDebug() << "Adding tracks from playlist " << playlistId << " to the Auto-DJ Queue";
 
     // Query the PlaylistTracks database to locate tracks in the selected
     // playlist. Tracks are automatically sorted by position.
@@ -1280,7 +1483,7 @@ void PlaylistDAO::searchForDuplicateTrack(const int fromPosition,
         const int otherTrackPosition,
         const QHash<int, TrackId>* pTrackPositionIds,
         int* pTrackDistance) {
-    //qDebug() << "        Searching from " << fromPosition << " to " << toPosition;
+    // qDebug() << "        Searching from " << fromPosition << " to " << toPosition;
     for (int pos = fromPosition; pos <= toPosition; pos++) {
         if (pTrackPositionIds->value(pos) == trackID &&
                 pos != excludePosition) {
@@ -1304,9 +1507,9 @@ void PlaylistDAO::shuffleTracks(const int playlistId,
 
     qDebug() << "Shuffling tracks of playlist" << playlistId << getPlaylistName(playlistId);
     qDebug() << "*** Search Distance: " << searchDistance;
-    //for (int z = 0; z < positions.count(); z++) {
-    //qDebug() << "*** Position: " << positions[z] << " | ID: " << allIds.value(positions[z]);
-    //}
+    // for (int z = 0; z < positions.count(); z++) {
+    // qDebug() << "*** Position: " << positions[z] << " | ID: " << allIds.value(positions[z]);
+    // }
 
     // This is a modified Fisher-Yates shuffling algorithm.
     //
@@ -1338,8 +1541,8 @@ void PlaylistDAO::shuffleTracks(const int playlistId,
         int bestTrackDistance = -1;
         int bestTrackBPosition = -1;
 
-        //qDebug() << "Track A:";
-        //qDebug() << "Position: " << trackAPosition << " | Id: " << trackAId;
+        // qDebug() << "Track A:";
+        // qDebug() << "Position: " << trackAPosition << " | Id: " << trackAId;
 
         for (int limit = 10; limit > 0 && conflictFound; limit--) {
             int randomShuffleSetIndex = static_cast<int>(
@@ -1351,8 +1554,8 @@ void PlaylistDAO::shuffleTracks(const int playlistId,
             int trackDistance = -1;
             int playlistEnd = trackPositionIds.count();
 
-            //qDebug() << "    Trying new Track B:";
-            //qDebug() << "        Position: " << trackBPosition << " | Id: " <<trackBId;
+            // qDebug() << "    Trying new Track B:";
+            // qDebug() << "        Position: " << trackBPosition << " | Id: " <<trackBId;
 
             // Search around Track B for Track A
             searchForDuplicateTrack(
@@ -1416,12 +1619,12 @@ void PlaylistDAO::shuffleTracks(const int playlistId,
             }
 
             conflictFound = trackDistance != -1;
-            //qDebug() << "            Conflict found? " << conflictFound;
+            // qDebug() << "            Conflict found? " << conflictFound;
             if (bestTrackDistance < trackDistance) {
                 bestTrackDistance = trackDistance;
                 bestTrackBPosition = trackBPosition;
             }
-            //qDebug() << "        Current Best Position: " << bestTrackBPosition << " | Distance: " << bestTrackDistance;
+            // qDebug() << "        Current Best Position: " << bestTrackBPosition << " | Distance: " << bestTrackDistance;
         }
 
         if (conflictFound) {
@@ -1431,7 +1634,7 @@ void PlaylistDAO::shuffleTracks(const int playlistId,
             }
         }
 
-        //qDebug() << "Swapping tracks " << trackAPosition << " and " << trackBPosition;
+        // qDebug() << "Swapping tracks " << trackAPosition << " and " << trackBPosition;
         trackPositionIds.insert(trackAPosition, trackBId);
         trackPositionIds.insert(trackBPosition, trackAId);
 

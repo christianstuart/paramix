@@ -363,6 +363,7 @@ bool TrackRecord::updateStreamInfoFromSource(
 bool operator==(const TrackRecord& lhs, const TrackRecord& rhs) {
     return lhs.getMetadata() == rhs.getMetadata() &&
             lhs.getCoverInfo() == rhs.getCoverInfo() &&
+            lhs.getRekordboxMetadata() == rhs.getRekordboxMetadata() &&
             lhs.getId() == rhs.getId() &&
             lhs.getSourceSynchronizedAt() == rhs.getSourceSynchronizedAt() &&
             lhs.getDateAdded() == rhs.getDateAdded() &&

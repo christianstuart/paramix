@@ -55,7 +55,7 @@ Mixxx.LibrarySourceTree {
                     const revision = tableView && tableView.model ? tableView.model.revision : 0;
                     return revision >= 0 && tableView ? tableView.model.getDecorationColor(row) : "transparent";
                 }
-                implicitHeight: 30
+                implicitHeight: tableView && tableView.artworkMode ? 80 : 30
 
                 Image {
                     anchors.fill: parent
@@ -159,6 +159,50 @@ Mixxx.LibrarySourceTree {
             hidden: true
             label: qsTr("Comment")
             preferredWidth: 160
+        },
+        Mixxx.TrackListColumn {
+            key: "rating"
+            columnIdx: Mixxx.TrackListColumn.SQLColumns.Rating
+            label: qsTr("Rating")
+            preferredWidth: 76
+
+            delegate: Component {
+                Item {
+                    required property var track
+
+                    Text {
+                        anchors.left: parent.left
+                        anchors.leftMargin: Theme.space1
+                        anchors.verticalCenter: parent.verticalCenter
+                        color: Theme.accent
+                        font.family: Theme.fontFamily
+                        font.pixelSize: Theme.fontSizeSm
+                        text: "★★★★★".slice(0, track ? track.stars : 0)
+                    }
+                }
+            }
+        },
+        Mixxx.TrackListColumn {
+            key: "color"
+            columnIdx: Mixxx.TrackListColumn.SQLColumns.Color
+            label: qsTr("Color")
+            preferredWidth: 54
+
+            delegate: Component {
+                Item {
+                    required property var track
+
+                    Rectangle {
+                        anchors.centerIn: parent
+                        border.color: Theme.borderStrong
+                        border.width: 1
+                        color: track && track.color.a > 0 ? track.color : "transparent"
+                        height: 12
+                        radius: 2
+                        width: 12
+                    }
+                }
+            }
         },
         Mixxx.TrackListColumn {
             key: "bpm"
