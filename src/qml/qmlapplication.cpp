@@ -510,17 +510,31 @@ bool QmlApplication::loadQml(const QString& path) {
         return false;
     }
 
-    // The replacement loaded successfully; retire the previous engine and its
-    // window. Only now is it safe to discard the working interface.
+    // The replacement loaded successfully. Hide its window until the old one is
+    // gone, otherwise both overlap and the retired window can linger on top.
+    QList<QQuickWindow*> windows;
+    for (auto* item : rootObjects) {
+        if (auto* pWindow = qobject_cast<QQuickWindow*>(item)) {
+            windows.append(pWindow);
+            pWindow->setVisible(false);
+        }
+    }
+    if (m_pAppEngine) {
+        for (auto* item : m_pAppEngine->rootObjects()) {
+            if (auto* pWindow = qobject_cast<QQuickWindow*>(item)) {
+                pWindow->hide();
+            }
+        }
+    }
+
+    // Only now is it safe to discard the working interface.
     m_pAppEngine = std::move(pEngine);
 
-    for (auto* item : rootObjects) {
-        auto* pWindow = qobject_cast<QQuickWindow*>(item);
-        if (!pWindow) {
-            continue;
-        }
-        slotWindowChanged(pWindow);
-        break;
+    for (auto* pWindow : windows) {
+        pWindow->setVisible(true);
+    }
+    if (!windows.isEmpty()) {
+        slotWindowChanged(windows.first());
     }
     return true;
 }
