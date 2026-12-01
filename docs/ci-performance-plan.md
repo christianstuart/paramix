@@ -419,7 +419,13 @@ main-only `prune-caches` job, running after the matrix, deletes every generation
 except the newest, so the repository settles at ~8.9 GB — the 8.2 GB of buildenv
 archives plus one ccache generation — instead of drifting into quota eviction.
 PRs restore the newest entry by prefix, so removing older generations costs them
-nothing. The job needs `actions: write` and skips on pull requests.
+nothing. The job needs `actions: write` and skips on pull requests. Because the
+nightly invokes this workflow through `workflow_call`, `nightly-ci.yml` must also
+grant `actions: write`: a reusable workflow can only use permissions its caller
+grants, and without it every scheduled run fails at startup
+(`startup_failure`, "the nested job is requesting 'actions: write'").
+Measured steady state after the first prune: 8.64 GB across 7 entries — the three
+buildenv archives plus one ccache generation per platform.
 
 Measurement override: setting the repository variable `CI_CCACHE_BRANCH` to a
 branch name lets that branch's runs save the cache. It exists so a cache change
